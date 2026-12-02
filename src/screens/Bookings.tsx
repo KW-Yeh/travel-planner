@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { Attachment, Day, Reservation, ReservationStatus, Stop } from "../../shared/schema";
 import { describeDate, formatHhmm, parseHhmm } from "../../shared/time";
+import { AttachmentViewer, viewerFile, type ViewerFile } from "../components/AttachmentViewer";
 import { CopyIcon, FileIcon, PlusIcon, WarningIcon } from "../components/icons";
-import { openAttachment, safeUrl } from "../data/bookings";
+import { safeUrl } from "../data/bookings";
 import { KIND_LABEL, STATUS_LABEL } from "../data/labels";
 import type { TripBundle } from "../data/queries";
 import { dayTimeline } from "../data/summary";
@@ -54,7 +55,7 @@ function groupBookings(bundle: TripBundle): Group[] {
   return groups.filter((g) => g.items.length > 0);
 }
 
-function BookingCard({ item, tripId }: { item: Item; tripId: string }) {
+function BookingCard({ item, tripId, onOpenFile }: { item: Item; tripId: string; onOpenFile: (file: ViewerFile) => void }) {
   const { reservation: r, stop, files, late } = item;
   const [notice, setNotice] = useState<string | null>(null);
   const url = r.url ? safeUrl(r.url) : null;
@@ -106,15 +107,14 @@ function BookingCard({ item, tripId }: { item: Item; tripId: string }) {
             <button
               key={f.id}
               type="button"
-              className="btn btn-quiet"
+              className={`btn btn-quiet ${styles.file}`}
+              aria-haspopup="dialog"
               onClick={() => {
-                void openAttachment(f).then((ok) => {
-                  if (!ok) setNotice("這個附件還沒下載到這台裝置，連線後再試。");
-                });
+                onOpenFile(viewerFile(f));
               }}
             >
               <FileIcon size={16} />
-              {f.filename}
+              <span className={styles.fileName}>{f.filename}</span>
             </button>
           ))}
           {url && (
@@ -136,6 +136,7 @@ function BookingCard({ item, tripId }: { item: Item; tripId: string }) {
 export function Bookings() {
   const { bundle, day } = useTripContext();
   const groups = groupBookings(bundle);
+  const [viewing, setViewing] = useState<ViewerFile | null>(null);
   const count = groups.reduce((n, g) => n + g.items.length, 0);
   const dayQuery = day ? `&day=${day.id}` : "";
 
@@ -162,11 +163,17 @@ export function Bookings() {
           <section key={g.key} className={styles.group} aria-label={g.title}>
             <h2 className="section-title">{g.title}</h2>
             {g.items.map((item) => (
-              <BookingCard key={item.reservation.id} item={item} tripId={bundle.trip.id} />
+              <BookingCard key={item.reservation.id} item={item} tripId={bundle.trip.id} onOpenFile={setViewing} />
             ))}
           </section>
         ))}
       </main>
+      <AttachmentViewer
+        file={viewing}
+        onClose={() => {
+          setViewing(null);
+        }}
+      />
     </div>
   );
 }

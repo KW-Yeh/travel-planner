@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import { RESERVATION_STATUSES, type Attachment, type ReservationStatus } from "../../shared/schema";
-import { openAttachment, prepareFile, type AttachmentType, type PendingFile } from "../data/bookings";
+import { prepareFile, type AttachmentType, type PendingFile } from "../data/bookings";
 import { STATUS_LABEL } from "../data/labels";
+import { AttachmentViewer, viewerFile, type ViewerFile } from "./AttachmentViewer";
 import { FieldError, Segmented, Stepper, Switch } from "./form";
 import { CloseIcon, FileIcon, PlusIcon, TicketIcon } from "./icons";
 import styles from "./BookingSection.module.css";
@@ -51,6 +52,7 @@ export function BookingSection({ draft, existing, errors, subtitle, onChange }: 
   const ids = useId();
   const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [viewing, setViewing] = useState<ViewerFile | null>(null);
   const set = (patch: Partial<BookingDraft>) => {
     onChange({ ...draft, ...patch });
   };
@@ -184,9 +186,16 @@ export function BookingSection({ draft, existing, errors, subtitle, onChange }: 
                 {kept.map((a) => (
                   <li key={a.id}>
                     <FileBadge type={a.content_type} />
-                    <button type="button" className={styles.fileName} onClick={() => void openAttachment(a)}>
+                    <button
+                      type="button"
+                      className={styles.fileName}
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        setViewing(viewerFile(a));
+                      }}
+                    >
                       <strong>{a.filename}</strong>
-                      <small>{formatSize(a.size)} · 點擊開啟</small>
+                      <small>{formatSize(a.size)} · 點擊預覽</small>
                     </button>
                     <button
                       type="button"
@@ -203,10 +212,17 @@ export function BookingSection({ draft, existing, errors, subtitle, onChange }: 
                 {draft.added.map((f) => (
                   <li key={f.id}>
                     <FileBadge type={f.contentType} />
-                    <span className={styles.fileName}>
+                    <button
+                      type="button"
+                      className={styles.fileName}
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        setViewing({ id: f.id, filename: f.filename, contentType: f.contentType, load: () => Promise.resolve(f.blob) });
+                      }}
+                    >
                       <strong>{f.filename}</strong>
-                      <small>{formatSize(f.blob.size)} · 儲存後上傳</small>
-                    </span>
+                      <small>{formatSize(f.blob.size)} · 尚未上傳，點擊預覽</small>
+                    </button>
                     <button
                       type="button"
                       className="icon-btn"
@@ -246,6 +262,12 @@ export function BookingSection({ draft, existing, errors, subtitle, onChange }: 
           </div>
         </>
       )}
+      <AttachmentViewer
+        file={viewing}
+        onClose={() => {
+          setViewing(null);
+        }}
+      />
     </section>
   );
 }

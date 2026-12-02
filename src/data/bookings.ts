@@ -100,20 +100,21 @@ export async function saveBooking(
   await database.blobs.bulkDelete(gone);
 }
 
-/** Opens an attachment from the local copy, or from the server when it was not downloaded yet. */
-export async function openAttachment(att: Attachment, database: TravelDB = db): Promise<boolean> {
+/**
+ * Reads an attachment's file from the local copy, or from the server when it was not
+ * downloaded yet (the service worker may still answer that offline from its cache).
+ * Returns null when this device has no way to get the file right now.
+ */
+export async function loadAttachmentBlob(att: Attachment, database: TravelDB = db): Promise<Blob | null> {
   const local = await database.blobs.get(att.id);
-  if (local) {
-    const url = URL.createObjectURL(local.blob);
-    window.open(url, "_blank", "noopener");
-    setTimeout(() => {
-      URL.revokeObjectURL(url);
-    }, 60_000);
-    return true;
+  if (local) return local.blob;
+  if (att.uploaded !== 1) return null;
+  try {
+    const res = await fetch(`/api/attachments/${att.id}`);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return blob.type ? blob : new Blob([blob], { type: att.content_type });
+  } catch {
+    return null;
   }
-  if (att.uploaded === 1 && navigator.onLine) {
-    window.open(`/api/attachments/${att.id}`, "_blank", "noopener");
-    return true;
-  }
-  return false;
 }

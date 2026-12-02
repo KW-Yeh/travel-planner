@@ -107,7 +107,22 @@
 }
 .actions > * {
   flex: 1 1 140px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 13px;
+}
+/* Long file names (common for emailed tickets) are cut short instead of widening the card. */
+.file {
+  justify-content: flex-start;
+}
+.file svg {
+  flex: none;
+}
+.fileName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .links {

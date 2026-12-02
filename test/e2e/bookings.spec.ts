@@ -100,3 +100,37 @@ test("files attached offline upload later and reach another device", async ({ br
   await a.close();
   await b.close();
 });
+
+const ONE_PAGE_PDF = Buffer.from(
+  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+    "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+);
+
+test("attachments preview inside the app and long names never widen the page", async ({ page }) => {
+  const longName = `JR-West-Online-Booking-Confirmation-${"0123456789".repeat(6)}.pdf`;
+  await signIn(page);
+  await createTrip(page, "預覽測試", "2027-05-01", "2027-05-01");
+  await addStop(page, "新幹線", { kind: "交通" });
+  await openStop(page, "新幹線");
+  await page.getByRole("switch", { name: "有訂位或票券" }).click();
+  await page.locator('input[type="file"]').setInputFiles([
+    { name: longName, mimeType: "application/pdf", buffer: ONE_PAGE_PDF },
+    { name: "qr.png", mimeType: "image/png", buffer: PNG },
+  ]);
+  await page.getByRole("button", { name: /^qr\.png/ }).click();
+  await expect(page.getByRole("dialog", { name: "預覽 qr.png" }).getByRole("img", { name: "qr.png" })).toBeVisible();
+  await page.getByRole("button", { name: "關閉預覽" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "儲存" }).click();
+
+  await page.getByRole("navigation").getByRole("link", { name: "訂位" }).click();
+  await expect(page.getByRole("button", { name: longName })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.getByRole("button", { name: longName }).click();
+  const viewer = page.getByRole("dialog", { name: `預覽 ${longName}` });
+  await expect(viewer.getByRole("img", { name: "第 1 頁，共 1 頁" })).toBeVisible();
+  await expect(viewer.getByRole("link", { name: "下載" })).toHaveAttribute("download", longName);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

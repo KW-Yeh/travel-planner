@@ -14,7 +14,7 @@ export default defineConfig({
       registerType: "autoUpdate",
       injectRegister: false,
       // Manifest icons are added to the precache by the plugin itself.
-      injectManifest: { globPatterns: ["**/*.{js,css,html,woff2}"], rollupFormat: "iife", maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 },
+      injectManifest: { globPatterns: ["**/*.{js,mjs,css,html,woff2}"], rollupFormat: "iife", maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 },
       devOptions: { enabled: false },
       manifest: {
         name: "旅程規劃",
