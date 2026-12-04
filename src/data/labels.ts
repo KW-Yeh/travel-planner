@@ -1,4 +1,5 @@
-import type { LegMode, ReservationStatus, StopKind } from "../../shared/schema";
+import type { LegMode, ReservationStatus, StopKind, SyncTable } from "../../shared/schema";
+import type { FIELD_GROUPS } from "../sync/merge";
 
 export const KIND_LABEL: Record<StopKind, string> = {
   sight: "景點",
@@ -38,3 +39,22 @@ export const STATUS_LABEL: Record<ReservationStatus, string> = {
 };
 
 export const STAY_OPTIONS = [0, 15, 30, 45, 60, 75, 90, 105, 120, 150, 180, 210, 240, 300, 360, 480, 600, 720];
+
+export const TABLE_LABEL: Record<SyncTable, string> = {
+  trips: "行程",
+  days: "天",
+  stops: "停靠點",
+  legs: "交通路段",
+  reservations: "訂位",
+  attachments: "附件",
+};
+
+/** Names of the merge field groups in src/sync/merge.ts, shown on the conflict screen. */
+export const GROUP_LABEL: { [T in SyncTable]: Record<keyof (typeof FIELD_GROUPS)[T], string> } = {
+  trips: { name: "名稱", dates: "日期", party: "人數", time_zone: "時區" },
+  days: { depart: "出發時間", date: "日期" },
+  stops: { place: "地點", order: "排序", kind: "類型", arrival: "抵達方式", stay: "停留時間", note: "備註" },
+  legs: { route: "交通方式與時間", note: "備註" },
+  reservations: { time: "訂位時間", party: "人數", code: "訂位代號", url: "確認連結", status: "狀態" },
+  attachments: { filename: "檔名" },
+};

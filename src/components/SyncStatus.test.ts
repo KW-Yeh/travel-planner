@@ -12,4 +12,10 @@ describe("describeSync", () => {
   ] as const)("%s with %i pending → %s", (phase, pending, text) => {
     expect(describeSync(phase, pending).text).toBe(text);
   });
+
+  it("puts conflicts first, linking to the conflict screen, unless the session expired", () => {
+    expect(describeSync("idle", 2, 3)).toMatchObject({ text: "3 筆需要你決定", toConflicts: true });
+    expect(describeSync("offline", 0, 1)).toMatchObject({ text: "1 筆需要你決定", toConflicts: true });
+    expect(describeSync("unauthorized", 0, 1)).toMatchObject({ text: "登入已過期", toConflicts: false });
+  });
 });

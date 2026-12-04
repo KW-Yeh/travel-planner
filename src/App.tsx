@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import type { MeResponse } from "../shared/api";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { Bookings } from "./screens/Bookings";
+import { Conflicts } from "./screens/Conflicts";
 import { MapView } from "./screens/MapView";
 import { LegEditor } from "./screens/LegEditor";
 import { Login } from "./screens/Login";
@@ -19,6 +20,7 @@ function SignedInRoutes({ user }: { user: MeResponse }) {
     <ViewTransition default="route">
       <Routes>
         <Route path="/" element={<Trips user={user} />} />
+        <Route path="/conflicts" element={<Conflicts />} />
         <Route path="/trips/new" element={<TripForm />} />
         <Route path="/trips/:tripId/edit" element={<TripForm />} />
         <Route path="/trips/:tripId" element={<TripLayout />}>

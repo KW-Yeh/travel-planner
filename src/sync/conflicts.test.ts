@@ -1,0 +1,165 @@
+import "fake-indexeddb/auto";
+import { afterEach, describe, expect, it } from "vitest";
+import { deleteStop } from "../data/actions";
+import { TravelDB } from "../db/db";
+import { newId } from "../db/ids";
+import { writeRows, type Draft } from "../db/mutate";
+import { listConflicts, resolveConflict, rowsToRevive } from "./conflicts";
+import { SyncEngine } from "./engine";
+import { FakeServer } from "./fakeServer";
+
+const databases: TravelDB[] = [];
+afterEach(async () => {
+  await Promise.all(databases.splice(0).map((d) => d.delete()));
+});
+
+/** Two devices that have both synced one trip with one stop and its booking. */
+async function twoDevices() {
+  const server = new FakeServer();
+  const a = new TravelDB(`conflicts-${newId()}`);
+  const b = new TravelDB(`conflicts-${newId()}`);
+  databases.push(a, b);
+  const engineA = new SyncEngine(a, server);
+  const engineB = new SyncEngine(b, server);
+  const tripId = newId();
+  const stop: Draft<"stops"> = {
+    id: newId(),
+    trip_id: tripId,
+    day_id: null,
+    position: "m",
+    place_id: null,
+    name: "清水寺",
+    address: null,
+    lat: null,
+    lng: null,
+    place_fetched_at: null,
+    kind: "sight",
+    arrival_mode: "auto",
+    fixed_time: null,
+    stay_minutes: 60,
+    note: null,
+  };
+  const booking: Draft<"reservations"> = {
+    id: newId(),
+    trip_id: tripId,
+    stop_id: stop.id,
+    time: "10:00",
+    party_size: 2,
+    code: "OLD",
+    url: null,
+    status: "confirmed",
+  };
+  await writeRows(
+    [
+      {
+        table: "trips",
+        row: { id: tripId, name: "京都", start_date: null, end_date: null, party_size: 2, time_zone: "Asia/Tokyo" },
+      },
+      { table: "stops", row: stop },
+      { table: "reservations", row: booking },
+    ],
+    a,
+  );
+  await engineA.syncNow();
+  await engineB.syncNow();
+  return { server, a, b, engineA, engineB, stop, booking };
+}
+
+async function conflictOnNote(local: string, cloud: string) {
+  const env = await twoDevices();
+  const { a, b, engineA, engineB, stop } = env;
+  await writeRows([{ table: "stops", row: { ...stop, note: cloud } }], b);
+  await engineB.syncNow();
+  await writeRows([{ table: "stops", row: { ...stop, note: local } }], a);
+  await engineA.syncNow();
+  return env;
+}
+
+describe("resolving conflicts", () => {
+  it("lists only rows waiting on the user", async () => {
+    const { a } = await conflictOnNote("Y", "X");
+    expect((await listConflicts(a)).map((c) => c.table)).toEqual(["stops"]);
+  });
+
+  it("uploads this device's value when chosen, and the other device receives it (AC-3)", async () => {
+    const { server, a, b, engineA, engineB, stop } = await conflictOnNote("Y", "X");
+    await resolveConflict("stops", stop.id, { note: "local" }, a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    expect(server.row("stops", stop.id).note).toBe("Y");
+    expect((await b.stops.get(stop.id))?.note).toBe("Y");
+    expect(await a.outbox.count()).toBe(0);
+  });
+
+  it("drops this device's value when the cloud is chosen (AC-3)", async () => {
+    const { server, a, engineA, stop } = await conflictOnNote("Y", "X");
+    await resolveConflict("stops", stop.id, { note: "cloud" }, a);
+    expect(await a.outbox.count()).toBe(0);
+    await engineA.syncNow();
+    expect((await a.stops.get(stop.id))?.note).toBe("X");
+    expect(server.row("stops", stop.id).note).toBe("X");
+  });
+
+  it("keeps both notes, cloud first (AC-3b)", async () => {
+    const { a, b, engineA, engineB, stop } = await conflictOnNote("Y", "X");
+    await resolveConflict("stops", stop.id, { note: "both" }, a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    for (const d of [a, b]) expect((await d.stops.get(stop.id))?.note).toBe("X\n\nY");
+  });
+
+  it("keeping a booking this device deleted with its stop brings the stop back too (AC-5)", async () => {
+    const { server, a, b, engineA, engineB, stop, booking } = await twoDevices();
+    await writeRows([{ table: "reservations", row: { ...booking, code: "NEW" } }], b);
+    await engineB.syncNow();
+
+    const local = await a.stops.get(stop.id);
+    if (!local) throw new Error("fixture");
+    await deleteStop(local, a);
+    await engineA.syncNow();
+    expect(server.row("stops", stop.id).deleted).toBe(1);
+    const [conflict] = await listConflicts(a);
+    expect(conflict?.table).toBe("reservations");
+    if (!conflict) throw new Error("fixture");
+    expect((await rowsToRevive(conflict, conflict.conflict.cloud, a)).map((r) => r.table)).toEqual(["stops"]);
+
+    await resolveConflict("reservations", booking.id, { deleted: "cloud" }, a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    for (const d of [a, b]) {
+      expect((await d.stops.get(stop.id))?.deleted).toBe(0);
+      expect(await d.reservations.get(booking.id)).toMatchObject({ deleted: 0, code: "NEW" });
+    }
+    expect(await a.outbox.count()).toBe(0);
+  });
+
+  it("keeping a booking the other device deleted brings its deleted stop back", async () => {
+    const { server, a, b, engineA, engineB, stop, booking } = await twoDevices();
+    const onB = await b.stops.get(stop.id);
+    if (!onB) throw new Error("fixture");
+    await deleteStop(onB, b);
+    await engineB.syncNow();
+    await writeRows([{ table: "reservations", row: { ...booking, code: "A 改的" } }], a);
+    await engineA.syncNow();
+
+    await resolveConflict("reservations", booking.id, { deleted: "local" }, a);
+    await engineA.syncNow();
+    expect(server.row("stops", stop.id).deleted).toBe(0);
+    expect(server.row("reservations", booking.id)).toMatchObject({ deleted: 0, code: "A 改的" });
+  });
+
+  it("choosing the delete keeps the row deleted and revives nothing", async () => {
+    const { server, a, b, engineA, engineB, stop, booking } = await twoDevices();
+    await writeRows([{ table: "reservations", row: { ...booking, code: "NEW" } }], b);
+    await engineB.syncNow();
+    const local = await a.stops.get(stop.id);
+    if (!local) throw new Error("fixture");
+    await deleteStop(local, a);
+    await engineA.syncNow();
+
+    await resolveConflict("reservations", booking.id, { deleted: "local" }, a);
+    await engineA.syncNow();
+    expect(server.row("reservations", booking.id).deleted).toBe(1);
+    expect(server.row("stops", stop.id).deleted).toBe(1);
+  });
+});

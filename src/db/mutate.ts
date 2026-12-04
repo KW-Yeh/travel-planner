@@ -1,5 +1,7 @@
 import type { RowOf, SyncTable } from "../../shared/schema";
-import { db as defaultDb, type TravelDB } from "./db";
+import { reconcile } from "../sync/pending";
+import { db as defaultDb, versionOf, withVersion, withoutVersion, type OutboxEntry, type TravelDB } from "./db";
+import { newId } from "./ids";
 
 export type Draft<T extends SyncTable> = Omit<RowOf<T>, "updated_at" | "deleted"> & { deleted?: 0 | 1 };
 export type DraftChange = { [T in SyncTable]: { table: T; row: Draft<T> } }[SyncTable];
@@ -21,16 +23,41 @@ export function onLocalWrite(listener: Listener): () => void {
 export async function writeRows(changes: DraftChange[], database: TravelDB = defaultDb): Promise<void> {
   if (changes.length === 0) return;
   const tables = [...new Set(changes.map((c) => c.table))].map((t) => database.syncTable(t));
-  await database.transaction("rw", [...tables, database.outbox], async () => {
+  const op = newId();
+  await database.transaction("rw", [...tables, database.outbox, database.deletions], async () => {
     const now = Date.now();
     for (const { table, row } of changes) {
       const store = database.syncTable(table);
       const previous = await store.get(row.id);
-      const stamped = { ...row, deleted: row.deleted ?? 0, updated_at: Math.max(now, (previous?.updated_at ?? 0) + 1) };
-      await store.put(stamped);
-      await database.outbox.put({ table, id: row.id, row: stamped, queued_at: now });
+      const stamped = withoutVersion({
+        ...row,
+        deleted: row.deleted ?? 0,
+        updated_at: Math.max(now, (previous?.updated_at ?? 0) + 1),
+      });
+      await store.put(withVersion(stamped, versionOf(previous)));
+      if (stamped.deleted === 1 && previous?.deleted !== 1) await database.deletions.put({ table, id: row.id, op });
+      const pending = await database.outbox.get([table, row.id]);
+      // A row with no queued edit holds exactly what the cloud last confirmed, so it is the edit's base.
+      const entry: OutboxEntry = pending
+        ? { ...pending, row: stamped, queued_at: now, op }
+        : {
+            table,
+            id: row.id,
+            row: stamped,
+            queued_at: now,
+            base: previous ? withoutVersion(previous) : null,
+            base_version: versionOf(previous),
+            op,
+            conflict: null,
+          };
+      if (entry.conflict) await reconcile(database, entry, entry.conflict.cloud);
+      else await database.outbox.put(entry);
     }
   });
+  notifyLocalWrite();
+}
+
+export function notifyLocalWrite(): void {
   for (const listener of listeners) listener();
 }
 

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { STOP_KINDS, type Stop, type StopKind } from "../../shared/schema";
 import { describeDate, formatDuration, formatHhmm } from "../../shared/time";
 import { BookingSection, type BookingDraft } from "../components/BookingSection";
+import { ConflictNotice } from "../components/ConflictNotice";
 import { FieldError, PickerRow, Segmented, Sheet, Switch } from "../components/form";
 import { CloseIcon, KindIcon, PinIcon } from "../components/icons";
 import { PlaceSearch, type PickedPlace } from "../components/PlaceSearch";
@@ -138,6 +139,15 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
         </button>
       </header>
       <form id="stop-form" className="form" onSubmit={(e) => void onSubmit(e)} noValidate>
+        {stop && (
+          <ConflictNotice
+            rows={[
+              { table: "stops", id: stop.id },
+              ...(reservation ? [{ table: "reservations" as const, id: reservation.id }] : []),
+              ...existingFiles.map((a) => ({ table: "attachments" as const, id: a.id })),
+            ]}
+          />
+        )}
         <div className="field">
           <PlaceSearch
             bias={bias}

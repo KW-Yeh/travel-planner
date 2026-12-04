@@ -1,10 +1,10 @@
 # Plan：三方合併同步
 
-- 狀態：待確認
+- 狀態：已確認
 - 對應 Spec：[spec.md](./spec.md)
-- Spec 確認依據：spec.md 2026-12-04 版，整份尚未確認，三個待確認事項已決定。使用者要求先看計畫，所以 Spec 和 Plan 一起送審。
+- Spec 確認依據：spec.md 2026-12-04 版，2026-12-04 確認。
 - 更新日期：2026-12-04
-- 確認紀錄：尚未確認
+- 確認紀錄：2026-12-04 使用者確認 Spec 與 Plan，授權依計畫實作。
 
 ## 現有程式碼調查
 
@@ -97,4 +97,45 @@
 
 ## 實作與驗證紀錄
 
-尚未實作。
+2026-12-04，分支 `feat/three-way-merge-sync`，依計畫分 4 個 commit：
+
+1. `7f32832` 合併規則（`src/sync/merge.ts`）。
+2. `0076ab8` 協定、本機資料庫 v4、`writeRows`、同步引擎（含新增的 `src/sync/pending.ts`）。
+3. `677b0dc` 解決衝突的資料層（`src/sync/conflicts.ts`）。
+4. `fb04aaa` 衝突畫面、同步狀態列、編輯畫面提示。
+
+與計畫不同的地方：
+
+- 本機資料庫 v4 多了一個 `deletions` 表，記錄每筆本機刪除屬於哪一次操作。沒有衝突的連帶刪除會先上傳並離開 `outbox`，只靠 `outbox` 的 `op` 找不回來。
+- 拉取時，有待上傳修改的資料一律立刻合併（計畫原本只寫有衝突的才合併），所以不必等到下一次推送失敗才合併。
+- `FakeServer` 從 `src/sync/engine.test.ts` 移到 `src/sync/fakeServer.ts`，讓 `conflicts.test.ts` 也能用。
+
+驗收條件對應的測試：
+
+| 驗收條件 | 測試 |
+| --- | --- |
+| AC-1 | `src/sync/engine.test.ts`「merges offline edits to different fields of the same row (AC-1)」 |
+| AC-2、AC-9 | `src/sync/engine.test.ts`「holds a conflicting edit for the user instead of overwriting the cloud, even with a later clock」；`test/worker/sync.test.ts`「does not let updated_at decide…」；`test/e2e/conflicts.spec.ts` |
+| AC-3、AC-3b | `src/sync/conflicts.test.ts` 的三個選項測試；`test/e2e/conflicts.spec.ts` |
+| AC-4 | `src/sync/engine.test.ts`「keeps syncing other rows while one waits on a conflict (AC-4)」 |
+| AC-5 | `src/sync/conflicts.test.ts`「keeping a booking this device deleted with its stop brings the stop back too (AC-5)」，以及上層恢復與選擇刪除的兩個測試 |
+| AC-6 | `src/sync/engine.test.ts`「settles routes both devices fetched from Google without asking (AC-6)」 |
+| AC-7 | `src/db/db.test.ts` 兩個升級測試 |
+| AC-8 | `test/worker/sync.test.ts`「refuses a whole push from an app version that sends no base version」 |
+
+檢查結果（全部在 `fb04aaa` 上執行）：
+
+| 檢查 | 結果 |
+| --- | --- |
+| `npx tsc -b` | 通過 |
+| `npx eslint .` | 通過 |
+| `npx vitest run` | 26 個檔案、233 個測試全部通過 |
+| `npm run build` | 通過 |
+| `npx playwright test` | 21 通過、1 失敗。失敗的是 `test/e2e/timeline.spec.ts:4`。這個測試在合併前的 `origin/main`（`b4583c2`）就會失敗，原因是 bookings 測試留下的行程也顯示時間衝突，讓定位抓到兩個元素。另一個 session 正在處理。 |
+| 畫面 | 用臨時 Playwright 腳本在 375px 與 768px 截圖衝突畫面、停靠點編輯提示、同步狀態列，兩種寬度都沒有水平捲動（`scrollWidth - clientWidth` 為 0）。選項是原生 radio，可以用鍵盤操作。腳本沒有 commit。 |
+
+未解決的限制：
+
+- AC-5 原本寫「連帶刪除訂位與附件」，但 `deleteStop`（`src/data/actions.ts`）只會連帶刪除訂位和交通路段，不會刪除附件。測試照實際的連帶範圍驗證。被刪除停靠點的附件不會被刪除，這是既有行為，不在本次範圍。
+- 沒有在真的兩台裝置上測試，只用兩個獨立的瀏覽器 context 模擬。
+- 沒有用舊版 App 對新伺服器做端對端測試。409 的行為由 Worker 測試涵蓋；「舊版收到 409 會保留 `outbox`」是讀舊版 `engine.ts` 確認的，沒有實際執行。

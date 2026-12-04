@@ -5,6 +5,7 @@ import { isWalkOnly, type CompareResponse, type Endpoint, type RouteResult, type
 import { LEG_MODES, type Leg, type LegMode, type Stop } from "../../shared/schema";
 import { formatHhmm, zonedToEpoch } from "../../shared/time";
 import { parseTrack } from "../../shared/track";
+import { ConflictNotice } from "../components/ConflictNotice";
 import { BackIcon, ModeIcon } from "../components/icons";
 import { setLegManual, setLegNote } from "../data/actions";
 import { MODE_LABEL } from "../data/labels";
@@ -207,6 +208,7 @@ function Editor({ bundle, leg, from, to }: { bundle: TripBundle; leg: Leg; from:
       </header>
 
       <main className="form">
+        <ConflictNotice rows={[{ table: "legs", id: leg.id }]} />
         {departure !== null && (
           <p className={`${styles.when} card glass`}>
             {formatHhmm(departure)} 出發

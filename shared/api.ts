@@ -16,6 +16,7 @@ export type ApiErrorCode =
   | "invalid_credentials"
   | "too_many_attempts"
   | "auth_not_configured"
-  | "not_found";
+  | "not_found"
+  | "upgrade_required";
 
 export type ApiErrorBody = { error: ApiErrorCode; retryAfterSec?: number };

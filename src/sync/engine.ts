@@ -1,17 +1,17 @@
 import {
   MAX_PUSH_CHANGES,
-  type AnyRow,
   type PullResponse,
+  type PushChange,
   type PushResponse,
-  type SyncChange,
   type SyncTable,
 } from "../../shared/schema";
 import { ApiError, NetworkError, apiDownload, apiRequest, apiUpload } from "../api/client";
-import type { OutboxEntry, TravelDB } from "../db/db";
+import { SYNC_CURSOR_KEY, versionOf, withVersion, withoutVersion, type OutboxEntry, type TravelDB } from "../db/db";
 import { onLocalWrite } from "../db/mutate";
+import { reconcile } from "./pending";
 
 export interface SyncTransport {
-  push(changes: SyncChange[]): Promise<PushResponse>;
+  push(changes: PushChange[]): Promise<PushResponse>;
   pull(since: number): Promise<PullResponse>;
   upload(id: string, blob: Blob, contentType: string): Promise<void>;
   download(id: string): Promise<Blob>;
@@ -27,7 +27,6 @@ export const httpTransport: SyncTransport = {
 export type SyncPhase = "idle" | "syncing" | "offline" | "error" | "unauthorized";
 export type SyncStatus = { phase: SyncPhase; lastSyncAt: number | null };
 
-const CURSOR_KEY = "syncCursor";
 const LAST_SYNC_KEY = "lastSyncAt";
 const DEBOUNCE_MS = 1000;
 const INTERVAL_MS = 60_000;
@@ -158,38 +157,57 @@ export class SyncEngine {
 
   private async pushAll(): Promise<void> {
     for (;;) {
-      const batch = await this.db.outbox.orderBy("queued_at").limit(MAX_PUSH_CHANGES).toArray();
+      const batch = await this.db.outbox
+        .orderBy("queued_at")
+        .filter((e) => e.conflict === null)
+        .limit(MAX_PUSH_CHANGES)
+        .toArray();
       if (batch.length === 0) return;
-      const sent = batch.map((e) => ({ table: e.table, row: e.row }) as SyncChange);
+      const sent = batch.map((e) => ({ table: e.table, row: withoutVersion(e.row), base_version: e.base_version }) as PushChange);
       const res = await this.transport.push(sent);
       const progressed = await this.applyPushResult(batch, res);
       if (!progressed) return;
     }
   }
 
-  /** Clears outbox entries the server has settled, unless they were edited again meanwhile. */
   private async applyPushResult(batch: OutboxEntry[], res: PushResponse): Promise<boolean> {
-    const sentAt = new Map(batch.map((e) => [`${e.table}/${e.id}`, e.row.updated_at]));
+    const sentRows = new Map(batch.map((e) => [`${e.table}/${e.id}`, e.row]));
     let progressed = false;
     const tables = [...new Set(batch.map((e) => e.table))].map((t) => this.db.syncTable(t));
 
     await this.db.transaction("rw", [...tables, this.db.outbox], async () => {
-      const settle = async (table: SyncTable, id: string): Promise<boolean> => {
+      const pending = async (table: SyncTable, id: string) => {
         const entry = await this.db.outbox.get(key(table, id));
-        if (!entry || entry.row.updated_at !== sentAt.get(`${table}/${id}`)) return false;
-        await this.db.outbox.delete(key(table, id));
-        progressed = true;
-        return true;
+        const sent = sentRows.get(`${table}/${id}`);
+        return { entry, sent, unchanged: entry !== undefined && entry.row.updated_at === sent?.updated_at };
       };
-      for (const { table, id } of res.applied) await settle(table, id);
+      for (const { table, id, version } of res.applied) {
+        const { entry, sent, unchanged } = await pending(table, id);
+        const store = this.db.syncTable(table);
+        const local = await store.get(id);
+        if (local) await store.put(withVersion(local, version));
+        if (!entry || !sent) continue;
+        if (unchanged) {
+          await this.db.outbox.delete(key(table, id));
+          progressed = true;
+        } else {
+          await this.db.outbox.put({ ...entry, base: sent, base_version: version });
+        }
+      }
       for (const { table, row } of res.stale) {
-        if (await settle(table, row.id)) await this.db.syncTable(table).put(row);
+        const entry = await this.db.outbox.get(key(table, row.id));
+        if (!entry) continue;
+        await reconcile(this.db, entry, row);
+        progressed = true;
       }
       // A rejected row would be rejected again on every retry, so it leaves the queue.
       for (const { table, id, reason } of res.rejected) {
-        if (id && sentAt.has(`${table}/${id}`) && (await settle(table as SyncTable, id))) {
-          console.warn(`Dropped change ${table}/${id} rejected by server: ${reason}`);
-        }
+        if (!id || !sentRows.has(`${table}/${id}`)) continue;
+        const { unchanged } = await pending(table as SyncTable, id);
+        if (!unchanged) continue;
+        await this.db.outbox.delete(key(table as SyncTable, id));
+        progressed = true;
+        console.warn(`Dropped change ${table}/${id} rejected by server: ${reason}`);
       }
     });
     return progressed;
@@ -199,7 +217,7 @@ export class SyncEngine {
   private async uploadFiles(): Promise<void> {
     const waiting = (await this.db.attachments.toArray()).filter((a) => a.deleted === 0 && a.uploaded === 0);
     for (const att of waiting) {
-      if (await this.db.outbox.get(key("attachments", att.id))) continue;
+      if (versionOf(att) === null) continue;
       const local = await this.db.blobs.get(att.id);
       if (!local) continue;
       try {
@@ -227,19 +245,17 @@ export class SyncEngine {
   }
 
   private async pullAll(): Promise<void> {
-    let cursor = (await this.db.getMeta<number>(CURSOR_KEY)) ?? 0;
+    let cursor = (await this.db.getMeta<number>(SYNC_CURSOR_KEY)) ?? 0;
     for (;;) {
       const page = await this.transport.pull(cursor);
       const tables = [...new Set(page.changes.map((c) => c.table))].map((t) => this.db.syncTable(t));
       await this.db.transaction("rw", [...tables, this.db.outbox, this.db.meta], async () => {
         for (const { table, row } of page.changes) {
-          // A pending local edit wins here; the next push resolves it against the server.
-          if (await this.db.outbox.get(key(table, row.id))) continue;
-          const store = this.db.syncTable(table);
-          const local: AnyRow | undefined = await store.get(row.id);
-          if (!local || row.updated_at >= local.updated_at) await store.put(row);
+          const entry = await this.db.outbox.get(key(table, row.id));
+          if (entry) await reconcile(this.db, entry, row);
+          else await this.db.syncTable(table).put(row);
         }
-        await this.db.setMeta(CURSOR_KEY, page.cursor);
+        await this.db.setMeta(SYNC_CURSOR_KEY, page.cursor);
       });
       cursor = page.cursor;
       if (!page.more) return;

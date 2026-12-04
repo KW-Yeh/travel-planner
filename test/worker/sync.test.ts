@@ -24,13 +24,21 @@ function trip(overrides: Partial<Trip> = {}): Trip {
   };
 }
 
-async function push(changes: unknown[], as = cookie): Promise<PushResponse> {
-  const res = await api("/api/sync/push", {
+function postPush(changes: unknown[], as = cookie): Promise<Response> {
+  return api("/api/sync/push", {
     method: "POST",
     cookie: as,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ changes }),
   });
+}
+
+/** Changes without a base_version are sent as new rows. */
+async function push(changes: { table: string; row: unknown; base_version?: number | null }[], as = cookie): Promise<PushResponse> {
+  const res = await postPush(
+    changes.map((c) => ({ base_version: null, ...c })),
+    as,
+  );
   expect(res.status).toBe(200);
   return res.json<PushResponse>();
 }
@@ -50,28 +58,68 @@ async function otherUserCookie(): Promise<string> {
 }
 
 describe("sync push", () => {
-  it("applies a new row and returns it on pull without server-only columns", async () => {
+  it("applies a new row, returns its version, and pulls it with the version but no server-only columns", async () => {
     const t = trip();
     const res = await push([{ table: "trips", row: t }]);
-    expect(res).toEqual({ applied: [{ table: "trips", id: t.id }], stale: [], rejected: [] });
+    const version = res.applied[0]?.version ?? -1;
+    expect(res).toEqual({ applied: [{ table: "trips", id: t.id, version }], stale: [], rejected: [] });
 
     const pulled = await pull(0);
-    expect(pulled.changes).toContainEqual({ table: "trips", row: t });
+    expect(pulled.changes).toContainEqual({ table: "trips", row: { ...t, version } });
   });
 
-  it("keeps the newer write and returns the server row for an older one", async () => {
-    const t = trip({ updated_at: 2_000, name: "newer" });
-    await push([{ table: "trips", row: t }]);
+  it("numbers the rows of one push in order", async () => {
+    const [a, b] = [trip(), trip()];
+    const res = await push([
+      { table: "trips", row: a },
+      { table: "trips", row: b },
+    ]);
+    const [va, vb] = res.applied.map((r) => r.version);
+    expect(vb).toBe((va ?? 0) + 1);
+    const pulled = (await pull(0)).changes.filter((c) => c.row.id === a.id || c.row.id === b.id);
+    expect(pulled.map((c) => c.row.version)).toEqual([va, vb]);
+  });
 
-    const older = await push([{ table: "trips", row: { ...t, updated_at: 1_500, name: "older" } }]);
-    expect(older.applied).toEqual([]);
-    expect(older.stale).toEqual([{ table: "trips", row: t }]);
+  it("writes an edit only while the cloud is still at its base version", async () => {
+    const t = trip({ name: "v1" });
+    const v1 = (await push([{ table: "trips", row: t }])).applied[0]?.version ?? -1;
 
-    const tie = await push([{ table: "trips", row: { ...t, name: "same time" } }]);
-    expect(tie.stale).toEqual([{ table: "trips", row: t }]);
+    const fromV1 = await push([{ table: "trips", row: { ...t, name: "v2" }, base_version: v1 }]);
+    const v2 = fromV1.applied[0]?.version ?? -1;
+    expect(v2).toBeGreaterThan(v1);
 
-    const newer = await push([{ table: "trips", row: { ...t, updated_at: 3_000, name: "newest" } }]);
-    expect(newer.applied).toHaveLength(1);
+    const staleEdit = await push([{ table: "trips", row: { ...t, name: "from old base", updated_at: 9_999_999 }, base_version: v1 }]);
+    expect(staleEdit.applied).toEqual([]);
+    expect(staleEdit.stale).toEqual([{ table: "trips", row: { ...t, name: "v2", version: v2 } }]);
+  });
+
+  it("does not let updated_at decide: an edit from the current base wins even if stamped earlier", async () => {
+    const t = trip({ updated_at: 5_000 });
+    const v1 = (await push([{ table: "trips", row: t }])).applied[0]?.version ?? -1;
+    const res = await push([{ table: "trips", row: { ...t, updated_at: 1, name: "older clock" }, base_version: v1 }]);
+    expect(res.applied).toHaveLength(1);
+  });
+
+  it("treats a row without a base as new: it never replaces an existing row", async () => {
+    const t = trip({ name: "first" });
+    const v1 = (await push([{ table: "trips", row: t }])).applied[0]?.version ?? -1;
+    const res = await push([{ table: "trips", row: { ...t, name: "second", updated_at: 9_000 } }]);
+    expect(res.applied).toEqual([]);
+    expect(res.stale).toEqual([{ table: "trips", row: { ...t, version: v1 } }]);
+  });
+
+  it("refuses a whole push from an app version that sends no base version", async () => {
+    const t = trip();
+    const res = await postPush([{ table: "trips", row: t, base_version: null }, { table: "trips", row: trip() }]);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "upgrade_required" });
+    const stored = await env.DB.prepare("SELECT id FROM trips WHERE id = ?").bind(t.id).first();
+    expect(stored).toBeNull();
+  });
+
+  it("rejects a malformed base version", async () => {
+    const res = await push([{ table: "trips", row: trip(), base_version: -1 }]);
+    expect(res.rejected.map((r) => r.reason)).toEqual(["invalid_row"]);
   });
 
   it("clamps edits stamped far in the future", async () => {
@@ -89,7 +137,7 @@ describe("sync push", () => {
       { table: "users", row: { id: "x" } },
       { table: "stops", row: { ...trip(), kind: "sight" } },
     ]);
-    expect(res.applied).toEqual([{ table: "trips", id: good.id }]);
+    expect(res.applied.map((r) => r.id)).toEqual([good.id]);
     expect(res.rejected.map((r) => r.reason)).toEqual(["invalid_row", "unknown_table", "invalid_row"]);
   });
 
@@ -137,12 +185,7 @@ describe("sync push", () => {
   });
 
   it("rejects more than 100 changes per push", async () => {
-    const res = await api("/api/sync/push", {
-      method: "POST",
-      cookie,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ changes: Array.from({ length: 101 }, () => ({ table: "trips", row: trip() })) }),
-    });
+    const res = await postPush(Array.from({ length: 101 }, () => ({ table: "trips", row: trip(), base_version: null })));
     expect(res.status).toBe(400);
   });
 
@@ -188,9 +231,9 @@ describe("sync pull", () => {
     const start = (await pull(0)).cursor;
     const t = trip();
     const day = { id: crypto.randomUUID(), updated_at: 1, deleted: 0, trip_id: t.id, date: "2027-03-26", depart_time: "09:00" };
-    await push([{ table: "trips", row: t }]);
+    const v1 = (await push([{ table: "trips", row: t }])).applied[0]?.version ?? -1;
     await push([{ table: "days", row: day }]);
-    await push([{ table: "trips", row: { ...t, updated_at: 5_000, name: "renamed" } }]);
+    await push([{ table: "trips", row: { ...t, updated_at: 5_000, name: "renamed" }, base_version: v1 }]);
 
     const after = await pull(start);
     expect(after.changes.map((c) => [c.table, c.row.id])).toEqual([
@@ -213,10 +256,11 @@ describe("sync pull", () => {
 
   it("includes soft-deleted rows", async () => {
     const t = trip();
-    await push([{ table: "trips", row: t }]);
+    const v1 = (await push([{ table: "trips", row: t }])).applied[0]?.version ?? -1;
     const cursor = (await pull(0)).cursor;
-    await push([{ table: "trips", row: { ...t, updated_at: 2_000, deleted: 1 } }]);
-    expect((await pull(cursor)).changes).toEqual([{ table: "trips", row: { ...t, updated_at: 2_000, deleted: 1 } }]);
+    const res = await push([{ table: "trips", row: { ...t, updated_at: 2_000, deleted: 1 }, base_version: v1 }]);
+    const v2 = res.applied[0]?.version ?? -1;
+    expect((await pull(cursor)).changes).toEqual([{ table: "trips", row: { ...t, updated_at: 2_000, deleted: 1, version: v2 } }]);
   });
 
   it("pages with limit and more", async () => {
