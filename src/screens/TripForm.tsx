@@ -5,6 +5,7 @@ import { zhTW } from "react-day-picker/locale/zh-TW";
 import { Link, useNavigate, useParams } from "react-router";
 import type { Trip } from "../../shared/schema";
 import { describeDate } from "../../shared/time";
+import { ConflictNotice } from "../components/ConflictNotice";
 import { FieldError, RowButton, Sheet, Stepper } from "../components/form";
 import { createTrip, deleteTrip, deviceTimeZone, updateTrip, type TripInput } from "../data/actions";
 import { useTripBundle } from "../data/queries";
@@ -137,6 +138,7 @@ function Form({ trip }: { trip: Trip | null }) {
         </button>
       </header>
       <form id="trip-form" className="form" onSubmit={(e) => void onSubmit(e)} noValidate>
+        {trip && <ConflictNotice rows={[{ table: "trips", id: trip.id }]} />}
         <div>
           <p className="group-caption">
             <label htmlFor="trip-name">旅程名稱</label>

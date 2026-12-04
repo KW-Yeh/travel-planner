@@ -37,3 +37,11 @@
 .error {
   background: var(--color-danger);
 }
+
+.link {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-ink);
+  font-weight: 700;
+}
