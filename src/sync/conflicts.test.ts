@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 import { deleteStop } from "../data/actions";
+import { buildConflictView } from "../data/conflictView";
 import { TravelDB } from "../db/db";
 import { newId } from "../db/ids";
 import { writeRows, type Draft } from "../db/mutate";
@@ -121,7 +122,7 @@ describe("resolving conflicts", () => {
     const [conflict] = await listConflicts(a);
     expect(conflict?.table).toBe("reservations");
     if (!conflict) throw new Error("fixture");
-    expect((await rowsToRevive(conflict, conflict.conflict.cloud, a)).map((r) => r.table)).toEqual(["stops"]);
+    expect((await rowsToRevive(conflict, conflict.conflict.cloud, a)).revive.map((r) => r.table)).toEqual(["stops"]);
 
     await resolveConflict("reservations", booking.id, { deleted: "cloud" }, a);
     await engineA.syncNow();
@@ -131,6 +132,52 @@ describe("resolving conflicts", () => {
       expect(await d.reservations.get(booking.id)).toMatchObject({ deleted: 0, code: "NEW" });
     }
     expect(await a.outbox.count()).toBe(0);
+  });
+
+  it("does not bring back an attachment whose file the delete already removed", async () => {
+    const { server, a, b, engineA, engineB, stop, booking } = await twoDevices();
+    const attachment: Draft<"attachments"> = {
+      id: newId(),
+      reservation_id: booking.id,
+      filename: "確認信.pdf",
+      content_type: "application/pdf",
+      size: 4,
+      uploaded: 0,
+    };
+    await writeRows([{ table: "attachments", row: attachment }], a);
+    await a.blobs.put({ id: attachment.id, blob: new Blob(["%PDF"], { type: "application/pdf" }) });
+    await engineA.syncNow();
+    await engineB.syncNow();
+    await writeRows([{ table: "reservations", row: { ...booking, code: "NEW" } }], b);
+    await engineB.syncNow();
+
+    const local = await a.stops.get(stop.id);
+    if (!local) throw new Error("fixture");
+    await deleteStop(local, a);
+    await engineA.syncNow();
+    expect(server.row("attachments", attachment.id).deleted).toBe(1);
+    expect(await a.blobs.get(attachment.id)).toBeUndefined();
+
+    const [conflict] = await listConflicts(a);
+    if (!conflict) throw new Error("fixture");
+    const revival = await rowsToRevive(conflict, conflict.conflict.cloud, a);
+    expect(revival.revive.map((r) => r.table)).toEqual(["stops"]);
+    expect(revival.lost.map((r) => r.row.id)).toEqual([attachment.id]);
+    const view = await buildConflictView(conflict, a);
+    expect(view.revives.cloud).toEqual(["停靠點「清水寺」"]);
+    expect(view.lost.cloud).toEqual(["附件「確認信.pdf」"]);
+
+    await resolveConflict("reservations", booking.id, { deleted: "cloud" }, a);
+    await engineA.syncNow();
+    expect(server.row("stops", stop.id).deleted).toBe(0);
+    expect(server.row("reservations", booking.id).deleted).toBe(0);
+    expect(server.row("attachments", attachment.id).deleted).toBe(1);
+
+    await a.blobs.put({ id: attachment.id, blob: new Blob(["%PDF"], { type: "application/pdf" }) });
+    expect(await rowsToRevive(conflict, conflict.conflict.cloud, a)).toMatchObject({
+      revive: [{ table: "attachments", row: { id: attachment.id } }],
+      lost: [],
+    });
   });
 
   it("keeping a booking the other device deleted brings its deleted stop back", async () => {
