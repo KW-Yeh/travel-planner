@@ -8,7 +8,7 @@ import {
   type AnyRow,
   type PullResponse,
   type PushResponse,
-  type SyncChange,
+  type ServerChange,
   type SyncTable,
 } from "../../shared/schema";
 import { purgeDeletedAttachments } from "../attachments/routes";
@@ -24,7 +24,7 @@ const SERVER_OWNED: Partial<Record<SyncTable, Record<string, (userId: string, ro
 };
 
 /** Columns stripped from rows sent back to clients. */
-const SERVER_ONLY_COLUMNS = new Set(["user_id", "version", "r2_key"]);
+const SERVER_ONLY_COLUMNS = new Set(["user_id", "r2_key"]);
 
 function isSyncTable(name: string): name is SyncTable {
   return (SYNC_TABLES as string[]).includes(name);
@@ -40,10 +40,14 @@ const COLUMNS: Record<SyncTable, string[]> = Object.fromEntries(SYNC_TABLES.map(
   string[]
 >;
 
-function toSyncChange(table: SyncTable, raw: Record<string, unknown>): SyncChange {
+function toServerChange(table: SyncTable, raw: Record<string, unknown>): ServerChange {
   const row: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) if (!SERVER_ONLY_COLUMNS.has(k)) row[k] = v;
-  return { table, row } as SyncChange;
+  return { table, row } as ServerChange;
+}
+
+function isBaseVersion(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isInteger(value) && value >= 0);
 }
 
 export const syncRoutes = new Hono<AppEnv>();
@@ -53,14 +57,19 @@ syncRoutes.post("/push", async (c) => {
   if (!body.ok) return body.response;
   const changes = (body.value as { changes?: unknown }).changes;
   if (!Array.isArray(changes) || changes.length > MAX_PUSH_CHANGES) return apiError(c, 400, "bad_request");
+  // Clients from before three-way merge send no base version; writing their rows could overwrite newer
+  // cloud edits. Refusing the whole push keeps their queue intact until the app updates.
+  if (changes.some((change: unknown) => typeof change !== "object" || change === null || !("base_version" in change))) {
+    return apiError(c, 409, "upgrade_required");
+  }
 
   const { userId } = c.var.session;
   const now = Date.now();
   const result: PushResponse = { applied: [], stale: [], rejected: [] };
 
-  type Valid = { table: SyncTable; row: AnyRow };
+  type Valid = { table: SyncTable; row: AnyRow; base: number | null };
   const valid: Valid[] = [];
-  for (const change of changes as { table?: unknown; row?: unknown }[]) {
+  for (const change of changes as { table?: unknown; row?: unknown; base_version?: unknown }[]) {
     const table = typeof change.table === "string" ? change.table : "";
     const rawId = (change.row as { id?: unknown } | undefined)?.id;
     const rowId = typeof rawId === "string" ? rawId : null;
@@ -69,12 +78,12 @@ syncRoutes.post("/push", async (c) => {
       continue;
     }
     const parsed = SYNC_SCHEMAS[table].safeParse(change.row);
-    if (!parsed.success) {
+    if (!parsed.success || !isBaseVersion(change.base_version)) {
       result.rejected.push({ table, id: rowId, reason: "invalid_row" });
       continue;
     }
     const row = { ...parsed.data, updated_at: Math.min(parsed.data.updated_at, now + MAX_CLOCK_SKEW_MS) };
-    valid.push({ table, row });
+    valid.push({ table, row, base: change.base_version });
   }
 
   if (valid.length > 0) {
@@ -85,11 +94,11 @@ syncRoutes.post("/push", async (c) => {
     const statements: D1PreparedStatement[] = [
       db
         .prepare(
-          "INSERT INTO sync_counter (user_id, value) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET value = value + ?2",
+          "INSERT INTO sync_counter (user_id, value) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET value = value + ?2 RETURNING value",
         )
         .bind(userId, n),
     ];
-    valid.forEach(({ table, row }, i) => {
+    valid.forEach(({ table, row, base }, i) => {
       const cols = COLUMNS[table];
       const owned = SERVER_OWNED[table] ?? {};
       const ownedCols = Object.keys(owned);
@@ -105,6 +114,7 @@ syncRoutes.post("/push", async (c) => {
         userId,
         userId,
         n - i,
+        base,
       ];
       const updates = cols.filter((col) => col !== "id").map((col) => `${col} = excluded.${col}`);
       statements.push(
@@ -113,18 +123,19 @@ syncRoutes.post("/push", async (c) => {
             `INSERT INTO ${table} (${allCols.join(", ")})
              VALUES (${placeholders.join(", ")}, (SELECT value FROM sync_counter WHERE user_id = ?) - ? + 1)
              ON CONFLICT (id) DO UPDATE SET ${updates.join(", ")}, version = excluded.version
-             WHERE excluded.updated_at > ${table}.updated_at AND ${table}.user_id = excluded.user_id`,
+             WHERE ${table}.version = ? AND ${table}.user_id = excluded.user_id`,
           )
           .bind(...values),
       );
     });
 
     const results = await db.batch(statements);
+    const counter = (results[0]?.results[0] as { value: number } | undefined)?.value ?? 0;
     const staleByTable = new Map<SyncTable, string[]>();
     const deletedAttachments: string[] = [];
     valid.forEach(({ table, row }, i) => {
       if ((results[i + 1]?.meta.changes ?? 0) > 0) {
-        result.applied.push({ table, id: row.id });
+        result.applied.push({ table, id: row.id, version: counter - (n - i) + 1 });
         if (table === "attachments" && row.deleted === 1) deletedAttachments.push(row.id);
       } else {
         staleByTable.set(table, [...(staleByTable.get(table) ?? []), row.id]);
@@ -139,7 +150,7 @@ syncRoutes.post("/push", async (c) => {
       const found = new Set<string>();
       for (const raw of rows) {
         found.add(raw.id as string);
-        result.stale.push(toSyncChange(table, raw));
+        result.stale.push(toServerChange(table, raw));
       }
       // The id exists but belongs to another user: never reveal it, just refuse.
       for (const id of ids) if (!found.has(id)) result.rejected.push({ table, id, reason: "conflict" });
@@ -168,12 +179,12 @@ syncRoutes.get("/pull", async (c) => {
     ),
   );
 
-  const merged: { version: number; change: SyncChange }[] = [];
+  const merged: { version: number; change: ServerChange }[] = [];
   perTable.forEach((res, i) => {
     const table = SYNC_TABLES[i];
     if (!table) return;
     for (const raw of res.results as Record<string, unknown>[]) {
-      merged.push({ version: raw.version as number, change: toSyncChange(table, raw) });
+      merged.push({ version: raw.version as number, change: toServerChange(table, raw) });
     }
   });
   merged.sort((a, b) => a.version - b.version);

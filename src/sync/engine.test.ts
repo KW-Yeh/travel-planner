@@ -2,23 +2,25 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SYNC_SCHEMAS,
-  isNewer,
   type AnyRow,
-  type PullResponse,
-  type PushResponse,
   type Attachment,
-  type SyncChange,
+  type PullResponse,
+  type PushChange,
+  type PushResponse,
+  type RowOf,
+  type ServerChange,
+  type SyncTable,
   type Trip,
 } from "../../shared/schema";
 import { ApiError, NetworkError } from "../api/client";
-import { TravelDB } from "../db/db";
+import { TravelDB, withoutVersion } from "../db/db";
 import { newId } from "../db/ids";
 import { writeRows, type Draft } from "../db/mutate";
 import { SyncEngine, type SyncTransport } from "./engine";
 
 /** In-memory stand-in for the Worker sync endpoints, following the same rules. */
 class FakeServer implements SyncTransport {
-  rows = new Map<string, { change: SyncChange; version: number }>();
+  rows = new Map<string, ServerChange>();
   files = new Map<string, Blob>();
   version = 0;
   pushes = 0;
@@ -27,8 +29,10 @@ class FakeServer implements SyncTransport {
     const entry = this.rows.get(`attachments/${id}`);
     if (!entry) return Promise.reject(new ApiError(404, "not_found"));
     this.files.set(id, blob);
-    entry.change = { table: "attachments", row: { ...(entry.change.row as Attachment), uploaded: 1 } };
-    entry.version = ++this.version;
+    this.rows.set(`attachments/${id}`, {
+      table: "attachments",
+      row: { ...(entry.row as Attachment), uploaded: 1, version: ++this.version },
+    });
     return Promise.resolve();
   }
 
@@ -37,33 +41,44 @@ class FakeServer implements SyncTransport {
     return blob ? Promise.resolve(blob) : Promise.reject(new ApiError(404, "not_found"));
   }
 
-  push(changes: SyncChange[]): Promise<PushResponse> {
+  push(changes: PushChange[]): Promise<PushResponse> {
     this.pushes++;
     const res: PushResponse = { applied: [], stale: [], rejected: [] };
     for (const change of changes) {
-      if (!SYNC_SCHEMAS[change.table].safeParse(change.row).success) {
+      const parsed = SYNC_SCHEMAS[change.table].safeParse(change.row);
+      if (!parsed.success) {
         res.rejected.push({ table: change.table, id: change.row.id, reason: "invalid_row" });
         continue;
       }
       const k = `${change.table}/${change.row.id}`;
       const existing = this.rows.get(k);
-      if (isNewer(change.row, existing?.change.row)) {
-        this.rows.set(k, { change: structuredClone(change), version: ++this.version });
-        res.applied.push({ table: change.table, id: change.row.id });
+      if ((existing?.row.version ?? null) === change.base_version) {
+        const version = ++this.version;
+        this.rows.set(k, { table: change.table, row: { ...structuredClone(parsed.data), version } } as ServerChange);
+        res.applied.push({ table: change.table, id: change.row.id, version });
       } else if (existing) {
-        res.stale.push(structuredClone(existing.change));
+        res.stale.push(structuredClone(existing));
       }
     }
     return Promise.resolve(res);
   }
 
   pull(since: number): Promise<PullResponse> {
-    const changes = [...this.rows.values()].filter((r) => r.version > since).sort((a, b) => a.version - b.version);
+    const changes = [...this.rows.values()].filter((c) => c.row.version > since).sort((a, b) => a.row.version - b.row.version);
     return Promise.resolve({
-      changes: changes.map((c) => structuredClone(c.change)),
-      cursor: changes.at(-1)?.version ?? since,
+      changes: changes.map((c) => structuredClone(c)),
+      cursor: changes.at(-1)?.row.version ?? since,
       more: false,
     });
+  }
+
+  /** Writes a row as another device would, on top of the current cloud version. */
+  put(table: SyncTable, row: AnyRow): Promise<PushResponse> {
+    return this.push([{ table, row, base_version: this.rows.get(`${table}/${row.id}`)?.row.version ?? null } as PushChange]);
+  }
+
+  row<T extends SyncTable>(table: T, id: string): RowOf<T> {
+    return this.rows.get(`${table}/${id}`)?.row as RowOf<T>;
   }
 }
 
@@ -108,7 +123,8 @@ describe("local writes", () => {
     expect(stored?.deleted).toBe(0);
     const outbox = await database.outbox.toArray();
     expect(outbox).toHaveLength(1);
-    expect(outbox[0]?.row).toEqual(stored);
+    expect(stored && withoutVersion(stored)).toEqual(outbox[0]?.row);
+    expect(outbox[0]).toMatchObject({ base: null, base_version: null, conflict: null });
   });
 
   it("keeps updated_at increasing even if the clock goes backwards", async () => {
@@ -146,28 +162,142 @@ describe("sync engine", () => {
     expect((await a.trips.get(t.id))?.name).toBe("B 改的");
   });
 
-  it("keeps the newer edit when two offline devices change the same row", async () => {
+  it("merges offline edits to different fields of the same row (AC-1)", async () => {
     const server = new FakeServer();
-    const a = freshDb();
-    const b = freshDb();
-    const engineA = new SyncEngine(a, server);
-    const engineB = new SyncEngine(b, server);
+    const [a, b] = [freshDb(), freshDb()];
+    const [engineA, engineB] = [new SyncEngine(a, server), new SyncEngine(b, server)];
     const t = trip();
     await writeRows([{ table: "trips", row: t }], a);
     await engineA.syncNow();
     await engineB.syncNow();
 
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
-    await writeRows([{ table: "trips", row: { ...t, name: "A 較新" } }], a);
-    vi.restoreAllMocks();
-    await writeRows([{ table: "trips", row: { ...t, name: "B 較舊" } }], b);
-
+    await writeRows([{ table: "trips", row: { ...t, party_size: 4 } }], b);
+    await engineB.syncNow();
+    await writeRows([{ table: "trips", row: { ...t, name: "A 改名" } }], a);
     await engineA.syncNow();
     await engineB.syncNow();
+
+    for (const d of [a, b]) expect(await d.trips.get(t.id)).toMatchObject({ name: "A 改名", party_size: 4 });
+    expect(server.row("trips", t.id)).toMatchObject({ name: "A 改名", party_size: 4 });
+    expect(await a.outbox.count()).toBe(0);
+  });
+
+  it("holds a conflicting edit for the user instead of overwriting the cloud, even with a later clock (AC-2, AC-9)", async () => {
+    const server = new FakeServer();
+    const [a, b] = [freshDb(), freshDb()];
+    const [engineA, engineB] = [new SyncEngine(a, server), new SyncEngine(b, server)];
+    const t = trip();
+    await writeRows([{ table: "trips", row: t }], a);
     await engineA.syncNow();
-    expect((await a.trips.get(t.id))?.name).toBe("A 較新");
-    expect((await b.trips.get(t.id))?.name).toBe("A 較新");
-    expect(await b.outbox.count()).toBe(0);
+    await engineB.syncNow();
+
+    await writeRows([{ table: "trips", row: { ...t, name: "X" } }], b);
+    await engineB.syncNow();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 86_400_000);
+    await writeRows([{ table: "trips", row: { ...t, name: "Y" } }], a);
+    vi.restoreAllMocks();
+    await engineA.syncNow();
+
+    expect(server.row("trips", t.id).name).toBe("X");
+    expect((await a.trips.get(t.id))?.name).toBe("Y");
+    const [entry] = await a.outbox.toArray();
+    expect(entry?.conflict?.groups.map((g) => g.group)).toEqual(["name"]);
+    expect(entry?.conflict?.cloud).toMatchObject({ name: "X" });
+    expect(engineA.getStatus().phase).toBe("idle");
+  });
+
+  it("keeps syncing other rows while one waits on a conflict (AC-4)", async () => {
+    const server = new FakeServer();
+    const [a, b] = [freshDb(), freshDb()];
+    const [engineA, engineB] = [new SyncEngine(a, server), new SyncEngine(b, server)];
+    const t = trip();
+    await writeRows([{ table: "trips", row: t }], a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    await writeRows([{ table: "trips", row: { ...t, name: "X" } }], b);
+    await engineB.syncNow();
+    await writeRows([{ table: "trips", row: { ...t, name: "Y" } }], a);
+    await engineA.syncNow();
+
+    const other = trip({ name: "另一個行程" });
+    await writeRows([{ table: "trips", row: other }], a);
+    await engineA.syncNow();
+    expect(server.row("trips", other.id).name).toBe("另一個行程");
+    expect(await a.outbox.count()).toBe(1);
+  });
+
+  it("re-merges a conflict when this device edits the row again, clearing it once the values agree", async () => {
+    const server = new FakeServer();
+    const [a, b] = [freshDb(), freshDb()];
+    const [engineA, engineB] = [new SyncEngine(a, server), new SyncEngine(b, server)];
+    const t = trip();
+    await writeRows([{ table: "trips", row: t }], a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    await writeRows([{ table: "trips", row: { ...t, name: "X", party_size: 3 } }], b);
+    await engineB.syncNow();
+    await writeRows([{ table: "trips", row: { ...t, name: "Y" } }], a);
+    await engineA.syncNow();
+
+    const shown = await a.trips.get(t.id);
+    if (!shown) throw new Error("fixture");
+    await writeRows([{ table: "trips", row: { ...shown, name: "X" } }], a);
+    expect((await a.outbox.toArray())[0]?.conflict ?? null).toBeNull();
+    await engineA.syncNow();
+    expect(await a.outbox.count()).toBe(0);
+    expect(await a.trips.get(t.id)).toMatchObject({ name: "X", party_size: 3 });
+  });
+
+  it("re-merges a waiting conflict against a newer cloud row from a pull", async () => {
+    const server = new FakeServer();
+    const [a, b] = [freshDb(), freshDb()];
+    const [engineA, engineB] = [new SyncEngine(a, server), new SyncEngine(b, server)];
+    const t = trip();
+    await writeRows([{ table: "trips", row: t }], a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    await writeRows([{ table: "trips", row: { ...t, name: "X" } }], b);
+    await engineB.syncNow();
+    await writeRows([{ table: "trips", row: { ...t, name: "Y" } }], a);
+    await engineA.syncNow();
+
+    await writeRows([{ table: "trips", row: { ...t, name: "Y", party_size: 5 } }], b);
+    await engineB.syncNow();
+    await engineA.syncNow();
+    expect(await a.outbox.count()).toBe(0);
+    expect(await a.trips.get(t.id)).toMatchObject({ name: "Y", party_size: 5 });
+  });
+
+  it("settles routes both devices fetched from Google without asking (AC-6)", async () => {
+    const server = new FakeServer();
+    const [a, b] = [freshDb(), freshDb()];
+    const [engineA, engineB] = [new SyncEngine(a, server), new SyncEngine(b, server)];
+    const leg: Draft<"legs"> = {
+      id: newId(),
+      trip_id: newId(),
+      from_stop_id: newId(),
+      to_stop_id: newId(),
+      mode: "transit",
+      minutes: null,
+      steps: null,
+      polyline: null,
+      source: "google",
+      fetched_at: null,
+      query_depart_at: null,
+      note: null,
+    };
+    await writeRows([{ table: "legs", row: leg }], a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    await writeRows([{ table: "legs", row: { ...leg, minutes: 22, fetched_at: 2_000 } }], b);
+    await engineB.syncNow();
+    await writeRows([{ table: "legs", row: { ...leg, minutes: 25, fetched_at: 3_000 } }], a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+
+    expect(await a.outbox.count()).toBe(0);
+    for (const d of [a, b]) expect((await d.legs.get(leg.id))?.minutes).toBe(25);
+    expect(server.row("legs", leg.id).minutes).toBe(25);
   });
 
   it("does not drop an edit made while its previous version was being uploaded", async () => {
@@ -190,7 +320,7 @@ describe("sync engine", () => {
 
     await new SyncEngine(database, server).syncNow();
     expect(await database.outbox.count()).toBe(0);
-    expect((server.rows.get(`trips/${t.id}`)?.change.row as Trip).name).toBe("上傳中又改");
+    expect(server.row("trips", t.id).name).toBe("上傳中又改");
   });
 
   it("does not let a pull overwrite a pending local edit", async () => {
@@ -198,7 +328,7 @@ describe("sync engine", () => {
     const database = freshDb();
     const t = trip();
     const remote: Trip = { ...t, deleted: 0, updated_at: 1, name: "server" };
-    await server.push([{ table: "trips", row: remote }]);
+    await server.put("trips", remote);
     await writeRows([{ table: "trips", row: { ...t, name: "local" } }], database);
 
     const pullOnly: SyncTransport = { ...noFiles, push: () => Promise.reject(new NetworkError("down")), pull: (s) => server.pull(s) };
@@ -259,9 +389,9 @@ describe("sync engine", () => {
     const server = new FakeServer();
     const database = freshDb();
     const t: AnyRow = { ...trip(), deleted: 0, updated_at: 1 };
-    await server.push([{ table: "trips", row: t }]);
+    await server.put("trips", t);
     await new SyncEngine(database, server).syncNow();
-    await server.push([{ table: "trips", row: { ...t, deleted: 1, updated_at: 2 } }]);
+    await server.put("trips", { ...t, deleted: 1, updated_at: 2 });
     await new SyncEngine(database, server).syncNow();
     expect((await database.trips.get(t.id))?.deleted).toBe(1);
   });

@@ -24,12 +24,17 @@ function attachment(overrides: Partial<Attachment> = {}): Attachment {
   };
 }
 
+async function cloudVersion(id: string): Promise<number | null> {
+  return (await env.DB.prepare("SELECT version FROM attachments WHERE id = ?").bind(id).first<{ version: number }>())?.version ?? null;
+}
+
+/** Pushes the row on top of whatever the cloud currently has. */
 async function pushRow(row: Attachment, as = cookie) {
   const res = await api("/api/sync/push", {
     method: "POST",
     cookie: as,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ changes: [{ table: "attachments", row }] }),
+    body: JSON.stringify({ changes: [{ table: "attachments", row, base_version: await cloudVersion(row.id) }] }),
   });
   expect(res.status).toBe(200);
   return res.json<{ applied: unknown[]; rejected: unknown[] }>();
@@ -48,7 +53,7 @@ describe("attachments", () => {
     expect((await upload(row.id, "%PDF")).status).toBe(204);
 
     const pulled = await (await api(`/api/sync/pull?since=${cursor}`, { cookie })).json<PullResponse>();
-    expect(pulled.changes).toEqual([{ table: "attachments", row: { ...row, uploaded: 1 } }]);
+    expect(pulled.changes).toEqual([{ table: "attachments", row: { ...row, uploaded: 1, version: await cloudVersion(row.id) } }]);
 
     const res = await api(`/api/attachments/${row.id}`, { cookie });
     expect(res.status).toBe(200);

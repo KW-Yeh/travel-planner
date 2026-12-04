@@ -121,6 +121,11 @@ export function mergeRow(table: SyncTable, base: AnyRow | null, local: AnyRow, c
   return { row: row as AnyRow, conflicts };
 }
 
+/** Whether two versions of a row agree on everything a user can change. */
+export function sameContent(table: SyncTable, a: AnyRow, b: AnyRow): boolean {
+  return a.deleted === b.deleted && groupsOf(table).every(([, fields]) => same(a, b, fields));
+}
+
 /** Builds the row the user chose. `merged` is mergeRow's row; each conflict needs a choice. */
 export function applyChoices(
   merged: AnyRow,

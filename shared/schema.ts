@@ -122,21 +122,26 @@ export type AnyRow = RowOf<SyncTable>;
 
 export type SyncChange = { [T in SyncTable]: { table: T; row: RowOf<T> } }[SyncTable];
 
+/** A row as the server stores it: `version` is its position in the user's write order. */
+export type Versioned<R> = R & { version: number };
+export type ServerChange = { [T in SyncTable]: { table: T; row: Versioned<RowOf<T>> } }[SyncTable];
+
+/**
+ * `base_version` is the cloud version the edit started from, or null for a row this device created.
+ * The server writes the row only while the cloud is still at that version.
+ */
+export type PushChange = { [T in SyncTable]: { table: T; row: RowOf<T>; base_version: number | null } }[SyncTable];
+
 export const MAX_PUSH_CHANGES = 100;
 export const DEFAULT_PULL_LIMIT = 500;
 
-export type PushRequest = { changes: { table: string; row: unknown }[] };
+export type PushRequest = { changes: { table: string; row: unknown; base_version?: unknown }[] };
 export type PushResponse = {
-  applied: { table: SyncTable; id: string }[];
-  stale: SyncChange[];
+  applied: { table: SyncTable; id: string; version: number }[];
+  stale: ServerChange[];
   rejected: { table: string; id: string | null; reason: string }[];
 };
-export type PullResponse = { changes: SyncChange[]; cursor: number; more: boolean };
-
-/** Last-writer-wins: an incoming row replaces the stored one only if strictly newer. */
-export function isNewer(incoming: { updated_at: number }, existing: { updated_at: number } | undefined): boolean {
-  return existing === undefined || incoming.updated_at > existing.updated_at;
-}
+export type PullResponse = { changes: ServerChange[]; cursor: number; more: boolean };
 
 /** Edits stamped further than this ahead of the server clock are clamped, so a fast clock cannot win forever. */
 export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
