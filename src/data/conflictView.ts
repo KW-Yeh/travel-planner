@@ -24,6 +24,8 @@ export type ConflictView = {
   groups: GroupView[];
   /** What keeping each side of a delete conflict would also bring back, e.g. "停靠點「清水寺」". */
   revives: Record<Side, string[]>;
+  /** Attachments of the same delete that cannot come back because their files are gone. */
+  lost: Record<Side, string[]>;
 };
 
 function shortDate(iso: string): string {
@@ -137,11 +139,18 @@ export async function buildConflictView(conflict: Conflict, database: TravelDB =
 
   const isDelete = conflict.conflict.groups.some((g) => g.group === DELETED_GROUP);
   const revives: Record<Side, string[]> = { local: [], cloud: [] };
+  const lost: Record<Side, string[]> = { local: [], cloud: [] };
   if (isDelete) {
-    revives.local = await reviveText(database, await rowsToRevive(conflict, local, database));
-    revives.cloud = await reviveText(database, await rowsToRevive(conflict, cloud, database));
+    for (const [side, row] of [
+      ["local", local],
+      ["cloud", cloud],
+    ] as const) {
+      const revival = await rowsToRevive(conflict, row, database);
+      revives[side] = await reviveText(database, revival.revive);
+      lost[side] = await reviveText(database, revival.lost);
+    }
   }
 
   const title = await titleOf(database, table, local.deleted === 1 ? cloud : merged);
-  return { table, id: conflict.id, title, groups, revives };
+  return { table, id: conflict.id, title, groups, revives, lost };
 }

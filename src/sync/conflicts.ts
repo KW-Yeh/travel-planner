@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import type { AnyRow, SyncTable } from "../../shared/schema";
+import type { AnyRow, Attachment, SyncTable } from "../../shared/schema";
 import { db as defaultDb, SYNC_STORES, withVersion, withoutVersion, type OutboxEntry, type TravelDB } from "../db/db";
 import { notifyLocalWrite, writeRows, type DraftChange } from "../db/mutate";
 import { applyChoices, mergeRow, sameContent, type Choice } from "./merge";
@@ -40,11 +40,28 @@ function parentsOf(table: SyncTable, row: AnyRow): { table: SyncTable; id: strin
 }
 
 /**
+ * The server purges a deleted attachment's file as soon as the delete reaches it, and deleting it locally
+ * drops the local copy, so only a delete still waiting for upload can be undone with the file intact.
+ */
+async function fileRecoverable(database: TravelDB, attachment: Attachment): Promise<boolean> {
+  if (await database.blobs.get(attachment.id)) return true;
+  const pending = await database.outbox.get(["attachments", attachment.id]);
+  return attachment.uploaded === 1 && pending?.row.deleted === 1;
+}
+
+export type Revival = {
+  revive: RowRef[];
+  /** Attachments deleted in the same action whose file is gone; they stay deleted. */
+  lost: RowRef[];
+};
+
+/**
  * Rows to bring back when the user keeps `row` of `entry`: rows this device deleted in the same action
  * (only when this device was the one deleting), and any deleted parent of a revived row.
  */
-export async function rowsToRevive(entry: OutboxEntry, row: AnyRow, database: TravelDB = defaultDb): Promise<RowRef[]> {
-  if (row.deleted === 1) return [];
+export async function rowsToRevive(entry: OutboxEntry, row: AnyRow, database: TravelDB = defaultDb): Promise<Revival> {
+  const lost: RowRef[] = [];
+  if (row.deleted === 1) return { revive: [], lost };
   const found = new Map<string, RowRef>();
   const queue: RowRef[] = [{ table: entry.table, row }];
 
@@ -54,6 +71,10 @@ export async function rowsToRevive(entry: OutboxEntry, row: AnyRow, database: Tr
       for (const sibling of await database.deletions.where("op").equals(deletion.op).toArray()) {
         const current = await database.syncTable(sibling.table).get(sibling.id);
         if (current?.deleted === 1 && !(sibling.table === entry.table && sibling.id === entry.id)) {
+          if (sibling.table === "attachments" && !(await fileRecoverable(database, current as Attachment))) {
+            lost.push({ table: sibling.table, row: current });
+            continue;
+          }
           found.set(`${sibling.table}/${sibling.id}`, { table: sibling.table, row: current });
           queue.push({ table: sibling.table, row: current });
         }
@@ -74,7 +95,7 @@ export async function rowsToRevive(entry: OutboxEntry, row: AnyRow, database: Tr
       queue.push(ref);
     }
   }
-  return [...found.values()];
+  return { revive: [...found.values()], lost };
 }
 
 /** The row the user's choices produce, for previewing the outcome before it is applied. */
@@ -95,13 +116,13 @@ export async function resolveConflict(
   database: TravelDB = defaultDb,
 ): Promise<void> {
   const stores = SYNC_STORES.map((t) => database.syncTable(t));
-  await database.transaction("rw", [...stores, database.outbox, database.deletions], async () => {
+  await database.transaction("rw", [...stores, database.outbox, database.deletions, database.blobs], async () => {
     const entry = await database.outbox.get([table, id]);
     if (!entry || !isConflict(entry)) return;
     const { cloud } = entry.conflict;
     const cloudRow = withoutVersion(cloud);
     const chosen = chosenRow(entry, choices);
-    const revive = await rowsToRevive(entry, chosen, database);
+    const { revive } = await rowsToRevive(entry, chosen, database);
     const store = database.syncTable(table);
 
     if (sameContent(table, chosen, cloudRow)) {

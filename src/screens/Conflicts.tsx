@@ -8,13 +8,18 @@ import styles from "./Conflicts.module.css";
 
 type Option = { value: Choice; title: string; detail: string; notes: string[]; disabled?: string };
 
-function optionsFor(group: GroupView, revives: ConflictView["revives"]): Option[] {
+function optionsFor(group: GroupView, { revives, lost }: Pick<ConflictView, "revives" | "lost">): Option[] {
   if (group.group === DELETED_GROUP) {
     const side = (value: "local" | "cloud", deleted: boolean): Option => ({
       value,
       title: deleted ? "刪除" : value === "local" ? "保留這台裝置的修改" : "保留雲端的修改",
       detail: value === "local" ? "這台裝置" : "雲端",
-      notes: deleted || revives[value].length === 0 ? [] : [`會一起恢復${revives[value].join("、")}`],
+      notes: deleted
+        ? []
+        : [
+            ...(revives[value].length > 0 ? [`會一起恢復${revives[value].join("、")}`] : []),
+            ...(lost[value].length > 0 ? [`${lost[value].join("、")}的檔案已刪除，無法恢復`] : []),
+          ],
     });
     return [side("local", group.local === "刪除"), side("cloud", group.cloud === "刪除")];
   }
@@ -58,7 +63,7 @@ function ConflictCard({ view }: { view: ConflictView }) {
         <fieldset key={group.group} className={styles.fieldset}>
           <legend className="group-caption">{group.label}</legend>
           <div className="group glass">
-            {optionsFor(group, view.revives).map((option) => (
+            {optionsFor(group, view).map((option) => (
               <label key={option.value} className={`${styles.option} ${option.disabled ? styles.disabled : ""}`}>
                 <input
                   type="radio"
