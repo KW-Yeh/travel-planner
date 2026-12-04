@@ -1,10 +1,10 @@
 import { useId, useState } from "react";
 import { RESERVATION_STATUSES, type Attachment, type ReservationStatus } from "../../shared/schema";
-import { prepareFile, type AttachmentType, type PendingFile } from "../data/bookings";
+import { prepareFile, renameFile, splitFilename, type AttachmentType, type PendingFile } from "../data/bookings";
 import { STATUS_LABEL } from "../data/labels";
 import { AttachmentViewer, viewerFile, type ViewerFile } from "./AttachmentViewer";
 import { FieldError, Segmented, Stepper, Switch } from "./form";
-import { CloseIcon, FileIcon, PlusIcon, TicketIcon } from "./icons";
+import { CloseIcon, EditIcon, FileIcon, PlusIcon, TicketIcon } from "./icons";
 import styles from "./BookingSection.module.css";
 
 export type BookingDraft = {
@@ -16,6 +16,7 @@ export type BookingDraft = {
   status: ReservationStatus;
   added: PendingFile[];
   removed: Attachment[];
+  renamed: Record<string, string>;
 };
 
 export type BookingErrors = { url?: string | undefined };
@@ -48,15 +49,68 @@ function FileBadge({ type }: { type: AttachmentType }) {
   );
 }
 
+function RenameField({ filename, onDone }: { filename: string; onDone: (next: string | null) => void }) {
+  const { base, ext } = splitFilename(filename);
+  const [value, setValue] = useState(base);
+  return (
+    <span className={styles.rename}>
+      <input
+        className="row-input"
+        aria-label={`${filename} 的新名稱`}
+        maxLength={255 - ext.length}
+        value={value}
+        autoFocus
+        onFocus={(e) => {
+          e.target.select();
+        }}
+        onChange={(e) => {
+          setValue(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onDone(renameFile(filename, value));
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            onDone(null);
+          }
+        }}
+        onBlur={() => {
+          onDone(renameFile(filename, value));
+        }}
+      />
+      {ext && <small>{ext}</small>}
+    </span>
+  );
+}
+
 export function BookingSection({ draft, existing, errors, subtitle, onChange }: Props) {
   const ids = useId();
   const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<ViewerFile | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const set = (patch: Partial<BookingDraft>) => {
     onChange({ ...draft, ...patch });
   };
   const kept = existing.filter((a) => !draft.removed.some((r) => r.id === a.id));
+  const nameOf = (a: Attachment) => draft.renamed[a.id] ?? a.filename;
+
+  function renameButton(id: string, filename: string) {
+    return (
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label={`重新命名 ${filename}`}
+        onClick={() => {
+          setRenaming(id);
+        }}
+      >
+        <EditIcon size={16} />
+      </button>
+    );
+  }
   const fileCount = kept.length + draft.added.length;
 
   async function onFiles(files: FileList | null) {
@@ -186,21 +240,36 @@ export function BookingSection({ draft, existing, errors, subtitle, onChange }: 
                 {kept.map((a) => (
                   <li key={a.id}>
                     <FileBadge type={a.content_type} />
-                    <button
-                      type="button"
-                      className={styles.fileName}
-                      aria-haspopup="dialog"
-                      onClick={() => {
-                        setViewing(viewerFile(a));
-                      }}
-                    >
-                      <strong>{a.filename}</strong>
-                      <small>{formatSize(a.size)} · 點擊預覽</small>
-                    </button>
+                    {renaming === a.id ? (
+                      <RenameField
+                        filename={nameOf(a)}
+                        onDone={(next) => {
+                          setRenaming(null);
+                          if (next !== null) set({ renamed: { ...draft.renamed, [a.id]: next } });
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.fileName}
+                          aria-haspopup="dialog"
+                          onClick={() => {
+                            setViewing(viewerFile({ ...a, filename: nameOf(a) }));
+                          }}
+                        >
+                          <strong>{nameOf(a)}</strong>
+                          <small>
+                            {formatSize(a.size)} · {nameOf(a) === a.filename ? "點擊預覽" : "儲存後改名，點擊預覽"}
+                          </small>
+                        </button>
+                        {renameButton(a.id, nameOf(a))}
+                      </>
+                    )}
                     <button
                       type="button"
                       className="icon-btn"
-                      aria-label={`移除 ${a.filename}`}
+                      aria-label={`移除 ${nameOf(a)}`}
                       onClick={() => {
                         set({ removed: [...draft.removed, a] });
                       }}
@@ -212,17 +281,32 @@ export function BookingSection({ draft, existing, errors, subtitle, onChange }: 
                 {draft.added.map((f) => (
                   <li key={f.id}>
                     <FileBadge type={f.contentType} />
-                    <button
-                      type="button"
-                      className={styles.fileName}
-                      aria-haspopup="dialog"
-                      onClick={() => {
-                        setViewing({ id: f.id, filename: f.filename, contentType: f.contentType, load: () => Promise.resolve(f.blob) });
-                      }}
-                    >
-                      <strong>{f.filename}</strong>
-                      <small>{formatSize(f.blob.size)} · 尚未上傳，點擊預覽</small>
-                    </button>
+                    {renaming === f.id ? (
+                      <RenameField
+                        filename={f.filename}
+                        onDone={(next) => {
+                          setRenaming(null);
+                          if (next !== null) {
+                            set({ added: draft.added.map((x) => (x.id === f.id ? { ...x, filename: next } : x)) });
+                          }
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.fileName}
+                          aria-haspopup="dialog"
+                          onClick={() => {
+                            setViewing({ id: f.id, filename: f.filename, contentType: f.contentType, load: () => Promise.resolve(f.blob) });
+                          }}
+                        >
+                          <strong>{f.filename}</strong>
+                          <small>{formatSize(f.blob.size)} · 尚未上傳，點擊預覽</small>
+                        </button>
+                        {renameButton(f.id, f.filename)}
+                      </>
+                    )}
                     <button
                       type="button"
                       className="icon-btn"

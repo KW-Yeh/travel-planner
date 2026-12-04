@@ -76,6 +76,10 @@ test("files attached offline upload later and reach another device", async ({ br
   ]);
   await expect(a.getByText("確認信.pdf")).toBeVisible();
   await expect(a.getByText("qr.png")).toBeVisible();
+  await a.getByRole("button", { name: "重新命名 qr.png" }).click();
+  await a.getByRole("textbox", { name: "qr.png 的新名稱" }).fill("入場 QR");
+  await a.keyboard.press("Enter");
+  await expect(a.getByText("入場 QR.png")).toBeVisible();
   await a.getByRole("button", { name: "儲存" }).click();
   await expect(a.getByRole("link", { name: /旅館/ })).toBeVisible();
   expect((await idbRows(a, "attachments")).map((r) => r.uploaded)).toEqual([0, 0]);
@@ -97,6 +101,19 @@ test("files attached offline upload later and reach another device", async ({ br
   await b.getByRole("link", { name: /附件測試/ }).click();
   await b.getByRole("navigation").getByRole("link", { name: "訂位" }).click();
   await expect(b.getByRole("button", { name: "確認信.pdf" })).toBeVisible();
+  await expect(b.getByRole("button", { name: "入場 QR.png" })).toBeVisible();
+
+  await b.getByRole("navigation").getByRole("link", { name: "行程" }).click();
+  await openStop(b, "旅館");
+  await b.getByRole("button", { name: "重新命名 確認信.pdf" }).click();
+  await b.getByRole("textbox", { name: "確認信.pdf 的新名稱" }).fill("飯店確認信");
+  await b.keyboard.press("Enter");
+  await b.getByRole("button", { name: "儲存", exact: true }).click();
+  await expect.poll(async () => (await idbRows(b, "outbox")).length).toBe(0);
+  const renamed = (await idbRows(b, "attachments")).find((r) => r.filename === "飯店確認信.pdf");
+  expect(renamed).toMatchObject({ uploaded: 1 });
+  const download = await b.request.get(`/api/attachments/${String(renamed?.id)}`);
+  expect(download.headers()["content-disposition"]).toContain(encodeURIComponent("飯店確認信.pdf"));
   await a.close();
   await b.close();
 });

@@ -41,6 +41,7 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
     status: reservation?.status ?? "confirmed",
     added: [],
     removed: [],
+    renamed: {},
   });
   const [name, setName] = useState(stop?.name ?? "");
   const [kind, setKind] = useState<StopKind>(stop?.kind ?? "sight");
@@ -106,7 +107,7 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
     else where = { dayId, at: { after: placement } };
     const savedId = await saveStop(trip.id, stop?.id ?? null, input, where);
     if (reservationInput || reservation) {
-      await saveBooking(trip.id, savedId, reservation, reservationInput, booking.added, booking.removed);
+      await saveBooking(trip.id, savedId, reservation, reservationInput, booking.added, booking.removed, booking.renamed);
     }
     void navigate(back, { replace: true });
   }

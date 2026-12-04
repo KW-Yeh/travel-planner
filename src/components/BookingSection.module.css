@@ -73,6 +73,22 @@ button.fileName {
   color: var(--color-ink-muted);
 }
 
+.rename {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rename input {
+  flex: 1;
+  min-width: 0;
+}
+.rename small {
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
 .attach {
   min-height: 64px;
   display: flex;

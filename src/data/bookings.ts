@@ -24,6 +24,22 @@ export function safeUrl(value: string): string | null {
   }
 }
 
+export function splitFilename(name: string): { base: string; ext: string } {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? { base: name.slice(0, dot), ext: name.slice(dot) } : { base: name, ext: "" };
+}
+
+/**
+ * Renaming edits only the part before the extension, so a renamed PDF still opens as a PDF
+ * when downloaded. A blank name keeps the original.
+ */
+export function renameFile(original: string, base: string): string {
+  const { ext } = splitFilename(original);
+  const trimmed = base.trim();
+  if (!trimmed) return original;
+  return trimmed.slice(0, 255 - ext.length) + ext;
+}
+
 export function isAttachmentType(type: string): type is AttachmentType {
   return (ATTACHMENT_TYPES as readonly string[]).includes(type);
 }
@@ -72,6 +88,7 @@ export async function saveBooking(
   input: ReservationInput | null,
   added: PendingFile[],
   removed: Attachment[],
+  renamed: Readonly<Record<string, string>>,
   database: TravelDB = db,
 ): Promise<void> {
   const changes: DraftChange[] = [];
@@ -84,6 +101,12 @@ export async function saveBooking(
     const id = existing?.id ?? newId();
     changes.push({ table: "reservations", row: { ...(existing ?? {}), ...input, id, trip_id: tripId, stop_id: stopId } });
     for (const a of removed) changes.push({ table: "attachments", row: { ...a, deleted: 1 } });
+    for (const a of attachments) {
+      const filename = renamed[a.id];
+      if (a.deleted === 0 && filename && filename !== a.filename && !removed.some((r) => r.id === a.id)) {
+        changes.push({ table: "attachments", row: { ...a, filename } });
+      }
+    }
     for (const f of added) {
       changes.push({
         table: "attachments",
