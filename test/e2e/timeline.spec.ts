@@ -30,7 +30,8 @@ test("builds a day, pushes times on change and flags a fixed time it cannot reac
   await expect.poll(() => shownTimes(page)).toEqual(["09:12", "09:20", "10:30"]);
 
   await page.goto("/");
-  await expect(page.getByText("Day 1 有 1 則時間衝突")).toBeVisible();
+  const card = page.getByRole("link").filter({ has: page.getByRole("heading", { name: "京都 3 日", exact: true }) });
+  await expect(card.getByText("Day 1 有 1 則時間衝突")).toBeVisible();
 });
 
 test("reorders stops and restores a leg's time when moved back", async ({ page }) => {
