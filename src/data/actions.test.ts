@@ -5,6 +5,7 @@ import { byPosition } from "../../shared/position";
 import { TravelDB } from "../db/db";
 import { newId } from "../db/ids";
 import { writeRows } from "../db/mutate";
+import { saveBooking, type PendingFile } from "./bookings";
 import { createTrip, deleteStop, deleteTrip, moveStop, saveStop, updateTrip, type StopInput } from "./actions";
 
 const databases: TravelDB[] = [];
@@ -35,6 +36,14 @@ const stopInput = (name: string): StopInput => ({
 async function dayStops(d: TravelDB, dayId: string | null) {
   return (await d.stops.toArray()).filter((s) => s.deleted === 0 && s.day_id === dayId).sort(byPosition);
 }
+
+const pdf = (name: string): PendingFile => ({
+  id: newId(),
+  filename: name,
+  contentType: "application/pdf",
+  blob: new Blob(["%PDF"], { type: "application/pdf" }),
+});
+const booking = { time: "12:00", party_size: 2, code: null, url: null, status: "confirmed" as const };
 
 async function setup() {
   const d = freshDb();
@@ -157,6 +166,41 @@ describe("stop actions", () => {
     const legs = (await d.legs.toArray()).filter((l) => l.deleted === 0);
     expect(legs.map((l) => [l.from_stop_id, l.to_stop_id])).toEqual([[a.id, c.id]]);
     expect((await d.reservations.toArray()).every((r) => r.deleted === 1)).toBe(true);
+  });
+
+  it("deletes a stop's booking files with it, in the same action, and drops their local copies", async () => {
+    const { d, tripId, days } = await setup();
+    const dayId = days[0]?.id ?? null;
+    const stopId = await saveStop(tripId, null, stopInput("飯店"), { dayId, at: "end" }, d);
+    const kept = pdf("kept.pdf");
+    const removed = pdf("removed.pdf");
+    await saveBooking(tripId, stopId, null, booking, [kept, removed], [], {}, d);
+    const removedRow = await d.attachments.get(removed.id);
+    const [reservation] = await d.reservations.toArray();
+    if (!removedRow || !reservation) throw new Error("fixture");
+    await saveBooking(tripId, stopId, reservation, booking, [], [removedRow], {}, d);
+    const stop = await d.stops.get(stopId);
+    const removedBefore = await d.attachments.get(removed.id);
+    if (!stop || !removedBefore) throw new Error("fixture");
+
+    await deleteStop(stop, d);
+    expect(await d.attachments.get(kept.id)).toMatchObject({ deleted: 1 });
+    expect(await d.attachments.get(removed.id)).toEqual(removedBefore);
+    expect(await d.blobs.count()).toBe(0);
+    const queuedAt = (await d.outbox.get(["stops", stopId]))?.queued_at;
+    expect((await d.outbox.get(["reservations", reservation.id]))?.queued_at).toBe(queuedAt);
+    expect((await d.outbox.get(["attachments", kept.id]))?.queued_at).toBe(queuedAt);
+  });
+
+  it("deletes a trip's booking files with it", async () => {
+    const { d, tripId, days } = await setup();
+    const stopId = await saveStop(tripId, null, stopInput("飯店"), { dayId: days[0]?.id ?? null, at: "end" }, d);
+    const file = pdf("confirm.pdf");
+    await saveBooking(tripId, stopId, null, booking, [file], [], {}, d);
+
+    await deleteTrip(tripId, d);
+    expect(await d.attachments.get(file.id)).toMatchObject({ deleted: 1 });
+    expect(await d.blobs.count()).toBe(0);
   });
 
   it("derives the same leg id on every device", async () => {

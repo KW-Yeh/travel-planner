@@ -1,6 +1,6 @@
 import { legIdFor } from "../../shared/ids";
 import { byPosition, keyBetween } from "../../shared/position";
-import type { Day, Leg, LegMode, Stop, Trip } from "../../shared/schema";
+import type { Day, Leg, LegMode, Reservation, Stop, Trip } from "../../shared/schema";
 import { dateRange } from "../../shared/time";
 import { db, type TravelDB } from "../db/db";
 import { newId } from "../db/ids";
@@ -23,6 +23,16 @@ export function deviceTimeZone(): string {
 async function liveStopsOfDay(database: TravelDB, tripId: string, dayId: string | null): Promise<Stop[]> {
   const stops = await database.stops.where("trip_id").equals(tripId).toArray();
   return stops.filter((s) => s.deleted === 0 && s.day_id === dayId).sort(byPosition);
+}
+
+async function deleteReservations(reservations: Reservation[], changes: DraftChange[], database: TravelDB): Promise<string[]> {
+  const live = reservations.filter((r) => r.deleted === 0);
+  for (const r of live) changes.push({ table: "reservations", row: { ...r, deleted: 1 } });
+  if (live.length === 0) return [];
+  const attachments = await database.attachments.where("reservation_id").anyOf(live.map((r) => r.id)).toArray();
+  const gone = attachments.filter((a) => a.deleted === 0);
+  for (const a of gone) changes.push({ table: "attachments", row: { ...a, deleted: 1 } });
+  return gone.map((a) => a.id);
 }
 
 export async function createTrip(input: TripInput, database: TravelDB = db): Promise<string> {
@@ -65,7 +75,7 @@ export async function updateTrip(tripId: string, input: TripInput, database: Tra
 }
 
 export async function deleteTrip(tripId: string, database: TravelDB = db): Promise<void> {
-  const tables = ["days", "stops", "legs", "reservations"] as const;
+  const tables = ["days", "stops", "legs"] as const;
   const changes: DraftChange[] = [];
   const trip = await database.trips.get(tripId);
   if (trip) changes.push({ table: "trips", row: { ...trip, deleted: 1 } });
@@ -73,7 +83,10 @@ export async function deleteTrip(tripId: string, database: TravelDB = db): Promi
     const rows = await database.syncTable(table).where("trip_id").equals(tripId).toArray();
     for (const row of rows) if (row.deleted === 0) changes.push({ table, row: { ...row, deleted: 1 } } as DraftChange);
   }
+  const reservations = await database.reservations.where("trip_id").equals(tripId).toArray();
+  const gone = await deleteReservations(reservations, changes, database);
   await writeRows(changes, database);
+  await database.blobs.bulkDelete(gone);
 }
 
 export async function setDayDepart(day: Day, departTime: string, database: TravelDB = db): Promise<void> {
@@ -152,8 +165,9 @@ export async function deleteStop(stop: Stop, database: TravelDB = db): Promise<v
     }
   }
   const reservations = await database.reservations.where("stop_id").equals(stop.id).toArray();
-  for (const r of reservations) if (r.deleted === 0) changes.push({ table: "reservations", row: { ...r, deleted: 1 } });
+  const gone = await deleteReservations(reservations, changes, database);
   await writeRows(changes, database);
+  await database.blobs.bulkDelete(gone);
   await ensureLegs(stop.trip_id, [stop.day_id], database);
 }
 
