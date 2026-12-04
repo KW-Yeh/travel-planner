@@ -24,7 +24,7 @@ export async function writeRows(changes: DraftChange[], database: TravelDB = def
   if (changes.length === 0) return;
   const tables = [...new Set(changes.map((c) => c.table))].map((t) => database.syncTable(t));
   const op = newId();
-  await database.transaction("rw", [...tables, database.outbox], async () => {
+  await database.transaction("rw", [...tables, database.outbox, database.deletions], async () => {
     const now = Date.now();
     for (const { table, row } of changes) {
       const store = database.syncTable(table);
@@ -35,6 +35,7 @@ export async function writeRows(changes: DraftChange[], database: TravelDB = def
         updated_at: Math.max(now, (previous?.updated_at ?? 0) + 1),
       });
       await store.put(withVersion(stamped, versionOf(previous)));
+      if (stamped.deleted === 1 && previous?.deleted !== 1) await database.deletions.put({ table, id: row.id, op });
       const pending = await database.outbox.get([table, row.id]);
       // A row with no queued edit holds exactly what the cloud last confirmed, so it is the edit's base.
       const entry: OutboxEntry = pending
@@ -53,6 +54,10 @@ export async function writeRows(changes: DraftChange[], database: TravelDB = def
       else await database.outbox.put(entry);
     }
   });
+  notifyLocalWrite();
+}
+
+export function notifyLocalWrite(): void {
   for (const listener of listeners) listener();
 }
 

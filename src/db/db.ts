@@ -20,6 +20,8 @@ export type OutboxEntry = {
   op: string;
   conflict: PendingConflict | null;
 };
+/** Which local action deleted a row, so keeping one row of a cascade can bring back the rest. */
+export type DeletionEntry = { table: SyncTable; id: string; op: string };
 export type MetaEntry = { key: string; value: unknown };
 /** Attachment file contents, kept locally so they open offline. */
 export type BlobEntry = { id: string; blob: Blob };
@@ -34,6 +36,7 @@ export class TravelDB extends Dexie {
   declare outbox: Table<OutboxEntry, [SyncTable, string]>;
   declare meta: EntityTable<MetaEntry, "key">;
   declare blobs: EntityTable<BlobEntry, "id">;
+  declare deletions: Table<DeletionEntry, [SyncTable, string]>;
 
   constructor(name = "travel-planner") {
     super(name);
@@ -59,7 +62,7 @@ export class TravelDB extends Dexie {
           }),
       );
     this.version(4)
-      .stores({})
+      .stores({ deletions: "[table+id], op" })
       .upgrade(async (tx) => {
         for (const table of SYNC_STORES) {
           await tx
