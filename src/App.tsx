@@ -4,6 +4,7 @@ import type { MeResponse } from "../shared/api";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { Bookings } from "./screens/Bookings";
 import { Conflicts } from "./screens/Conflicts";
+import { ItemEditor } from "./screens/ItemEditor";
 import { MapView } from "./screens/MapView";
 import { LegEditor } from "./screens/LegEditor";
 import { Login } from "./screens/Login";
@@ -30,6 +31,8 @@ function SignedInRoutes({ user }: { user: MeResponse }) {
           <Route path="legs/:legId" element={<LegEditor />} />
           <Route path="map" element={<MapView />} />
           <Route path="bookings" element={<Bookings />} />
+          <Route path="items/new" element={<ItemEditor />} />
+          <Route path="items/:itemId" element={<ItemEditor />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

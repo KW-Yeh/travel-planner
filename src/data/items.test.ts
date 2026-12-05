@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Attachment, Day, Reservation, Stop, Trip } from "../../shared/schema";
+import type {
+  Attachment,
+  Day,
+  Reservation,
+  Stop,
+  Trip,
+} from "../../shared/schema";
 import type { TripBundle } from "./queries";
 import { groupItems, hasBookingInfo, itemTitle } from "./items";
 
@@ -18,7 +24,14 @@ const trip: Trip = {
 };
 
 function day(date: string): Day {
-  return { id: uid(), updated_at: 1, deleted: 0, trip_id: trip.id, date, depart_time: "09:00" };
+  return {
+    id: uid(),
+    updated_at: 1,
+    deleted: 0,
+    trip_id: trip.id,
+    date,
+    depart_time: "09:00",
+  };
 }
 
 function stop(name: string, dayId: string | null, position: string): Stop {
@@ -43,7 +56,10 @@ function stop(name: string, dayId: string | null, position: string): Stop {
   };
 }
 
-function item(stopId: string | null, extra: Partial<Reservation> = {}): Reservation {
+function item(
+  stopId: string | null,
+  extra: Partial<Reservation> = {},
+): Reservation {
   return {
     id: uid(),
     updated_at: 1,
@@ -60,11 +76,17 @@ function item(stopId: string | null, extra: Partial<Reservation> = {}): Reservat
   };
 }
 
-function bundle(days: Day[], stops: Stop[], reservations: Reservation[], attachments: Attachment[] = []): TripBundle {
+function bundle(
+  days: Day[],
+  stops: Stop[],
+  reservations: Reservation[],
+  attachments: Attachment[] = [],
+): TripBundle {
   return { trip, days, stops, legs: [], reservations, attachments };
 }
 
-const titles = (b: TripBundle) => groupItems(b).map((g) => [g.title, g.items.map((i) => i.title)]);
+const titles = (b: TripBundle) =>
+  groupItems(b).map((g) => [g.title, g.items.map((i) => i.title)]);
 
 describe("groupItems", () => {
   it("orders days by date, then unscheduled stops, then unbound items last", () => {
@@ -73,14 +95,23 @@ describe("groupItems", () => {
     const a = stop("清水寺", d1.id, "a");
     const b = stop("嵐山", d2.id, "a");
     const loose = stop("伏見稻荷", null, "a");
-    const b1 = bundle([d1, d2], [a, b, loose], [item(null, { title: "護照" }), item(loose.id), item(b.id), item(a.id)]);
+    const b1 = bundle(
+      [d1, d2],
+      [a, b, loose],
+      [item(null, { title: "護照" }), item(loose.id), item(b.id), item(a.id)],
+    );
     expect(titles(b1)).toEqual([
       ["Day 1 · 3/26（五）", ["清水寺"]],
       ["Day 2 · 3/27（六）", ["嵐山"]],
       ["尚未排入", ["伏見稻荷"]],
       ["未綁定行程", ["護照"]],
     ]);
-    expect(groupItems(b1).map((g) => g.key)).toEqual([d1.id, d2.id, "unscheduled", "unbound"]);
+    expect(groupItems(b1).map((g) => g.key)).toEqual([
+      d1.id,
+      d2.id,
+      "unscheduled",
+      "unbound",
+    ]);
   });
 
   it("within a day, items with a time come first by time, then the rest by stop order", () => {
@@ -90,21 +121,40 @@ describe("groupItems", () => {
     const b1 = bundle(
       [d1],
       [first, second],
-      [item(second.id, { title: "晚・無時間" }), item(first.id, { title: "早・無時間" }), item(second.id, { title: "19:00", time: "19:00" }), item(first.id, { title: "12:00", time: "12:00" })],
+      [
+        item(second.id, { title: "晚・無時間" }),
+        item(first.id, { title: "早・無時間" }),
+        item(second.id, { title: "19:00", time: "19:00" }),
+        item(first.id, { title: "12:00", time: "12:00" }),
+      ],
     );
-    expect(titles(b1)).toEqual([["Day 1 · 3/26（五）", ["12:00", "19:00", "早・無時間", "晚・無時間"]]]);
+    expect(titles(b1)).toEqual([
+      ["Day 1 · 3/26（五）", ["12:00", "19:00", "早・無時間", "晚・無時間"]],
+    ]);
   });
 
   it("sorts unbound items by title", () => {
-    const b1 = bundle([], [], [item(null, { title: "護照影本" }), item(null, { title: "JR Pass" }), item(null, { title: "旅平險" })]);
+    const b1 = bundle(
+      [],
+      [],
+      [
+        item(null, { title: "護照影本" }),
+        item(null, { title: "JR Pass" }),
+        item(null, { title: "旅平險" }),
+      ],
+    );
     const names = groupItems(b1)[0]?.items.map((i) => i.title);
-    expect(names).toEqual([...(names ?? [])].sort((x, y) => x.localeCompare(y, "zh-Hant")));
+    expect(names).toEqual(
+      [...(names ?? [])].sort((x, y) => x.localeCompare(y, "zh-Hant")),
+    );
     expect(names).toHaveLength(3);
   });
 
   it("treats an item whose stop is missing from the trip as unbound", () => {
     const b1 = bundle([], [], [item(uid(), { title: "孤兒" })]);
-    expect(groupItems(b1).map((g) => [g.key, g.items.map((i) => i.stop)])).toEqual([["unbound", [null]]]);
+    expect(
+      groupItems(b1).map((g) => [g.key, g.items.map((i) => i.stop)]),
+    ).toEqual([["unbound", [null]]]);
   });
 
   it("falls back to the stop name when an item has no title", () => {
@@ -136,7 +186,9 @@ describe("groupItems", () => {
       uploaded: 1,
     });
     const kept = file(0);
-    expect(groupItems(bundle([], [], [i], [kept]))[0]?.items[0]?.files).toEqual([kept]);
+    expect(groupItems(bundle([], [], [i], [kept]))[0]?.items[0]?.files).toEqual(
+      [kept],
+    );
   });
 });
 
