@@ -27,26 +27,16 @@ export function itemTitle(item: Reservation, stop: Stop | null): string {
 
 /** Whether the item carries anything beyond its files: a booking time, party, code, link or a status to watch. */
 export function hasBookingInfo(item: Reservation): boolean {
-  return (
-    item.time !== null ||
-    item.party_size !== null ||
-    item.code !== null ||
-    item.url !== null ||
-    item.status !== "confirmed"
-  );
+  return item.time !== null || item.party_size !== null || item.code !== null || item.url !== null || item.status !== "confirmed";
 }
 
-function lateByItem(
-  bundle: TripBundle,
-): Map<string, { arrival: number; lateBy: number }> {
+function lateByItem(bundle: TripBundle): Map<string, { arrival: number; lateBy: number }> {
   const late = new Map<string, { arrival: number; lateBy: number }>();
   for (const day of bundle.days) {
     for (const entry of dayTimeline(bundle, day).entries) {
       for (const c of entry.conflicts) {
         if (c.kind !== "late_for_reservation") continue;
-        const time = bundle.reservations.find(
-          (r) => r.id === c.reservationId,
-        )?.time;
+        const time = bundle.reservations.find((r) => r.id === c.reservationId)?.time;
         if (time)
           late.set(c.reservationId, {
             arrival: parseHhmm(time) + c.lateBy,
@@ -58,8 +48,7 @@ function lateByItem(
   return late;
 }
 
-const byTitle = (a: ItemView, b: ItemView) =>
-  a.title.localeCompare(b.title, "zh-Hant");
+const byTitle = (a: ItemView, b: ItemView) => a.title.localeCompare(b.title, "zh-Hant");
 
 /**
  * The trip's items in trip order: one group per day (items with a time first, by time, then the rest by
@@ -81,14 +70,10 @@ export function groupItems(bundle: TripBundle): ItemGroup[] {
     { key: "unscheduled", title: "尚未排入", day: null, items: [] },
     { key: "unbound", title: "未綁定行程", day: null, items: [] },
   ];
-  const groupOf = (stop: Stop | null) =>
-    stop
-      ? groups.find((g) => g.key === (stop.day_id ?? "unscheduled"))
-      : groups[groups.length - 1];
+  const groupOf = (stop: Stop | null) => (stop ? groups.find((g) => g.key === (stop.day_id ?? "unscheduled")) : groups[groups.length - 1]);
 
   for (const item of bundle.reservations) {
-    const stop =
-      (item.stop_id ? stopById.get(item.stop_id) : undefined) ?? null;
+    const stop = (item.stop_id ? stopById.get(item.stop_id) : undefined) ?? null;
     const view: ItemView = {
       item,
       stop,
@@ -96,9 +81,7 @@ export function groupItems(bundle: TripBundle): ItemGroup[] {
       title: itemTitle(item, stop),
       late: stop ? (late.get(item.id) ?? null) : null,
     };
-    (groupOf(stop) ?? groups.find((g) => g.key === "unscheduled"))?.items.push(
-      view,
-    );
+    (groupOf(stop) ?? groups.find((g) => g.key === "unscheduled"))?.items.push(view);
   }
 
   for (const g of groups) {
@@ -112,8 +95,7 @@ export function groupItems(bundle: TripBundle): ItemGroup[] {
       if (at && bt && at !== bt) return at.localeCompare(bt);
       if (at && !bt) return -1;
       if (!at && bt) return 1;
-      if (a.stop && b.stop && a.stop.id !== b.stop.id)
-        return byPosition(a.stop, b.stop);
+      if (a.stop && b.stop && a.stop.id !== b.stop.id) return byPosition(a.stop, b.stop);
       return byTitle(a, b);
     });
   }

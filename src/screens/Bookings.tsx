@@ -2,20 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { Reservation, ReservationStatus } from "../../shared/schema";
 import { formatHhmm } from "../../shared/time";
-import {
-  AttachmentViewer,
-  viewerFile,
-  type ViewerFile,
-} from "../components/AttachmentViewer";
-import {
-  ChevronIcon,
-  CopyIcon,
-  FileIcon,
-  PinIcon,
-  PlusIcon,
-  TicketIcon,
-  WarningIcon,
-} from "../components/icons";
+import { AttachmentViewer, viewerFile, type ViewerFile } from "../components/AttachmentViewer";
+import { ChevronIcon, CopyIcon, FileIcon, PinIcon, PlusIcon, TicketIcon, WarningIcon } from "../components/icons";
 import { StopPicker } from "../components/StopPicker";
 import { bindItem, safeUrl } from "../data/bookings";
 import { groupItems, hasBookingInfo, type ItemView } from "../data/items";
@@ -60,11 +48,7 @@ function ItemCard({ view, tripId, onOpenFile, onBind }: CardProps) {
   const url = r.url ? safeUrl(r.url) : null;
   const booked = hasBookingInfo(r);
   const fileText = files.length > 0 ? `${files.length} 個檔案` : "沒有檔案";
-  const meta = [
-    stop && booked ? (r.time ?? "時間未填") : null,
-    stop && r.party_size ? `${r.party_size} 位` : null,
-    fileText,
-  ]
+  const meta = [stop && booked ? (r.time ?? "時間未填") : null, stop && r.party_size ? `${r.party_size} 位` : null, fileText]
     .filter(Boolean)
     .join(" · ");
   const dayQuery = stop?.day_id ? `?day=${stop.day_id}` : "";
@@ -85,29 +69,18 @@ function ItemCard({ view, tripId, onOpenFile, onBind }: CardProps) {
           <TypeTile view={view} />
           <div className={styles.titles}>
             <h3>
-              <Link to={`/trips/${tripId}/items/${r.id}${dayQuery}`}>
-                {title}
-              </Link>
+              <Link to={`/trips/${tripId}/items/${r.id}${dayQuery}`}>{title}</Link>
             </h3>
             <p>{meta}</p>
           </div>
-          {(stop || booked) && (
-            <span className={`badge ${STATUS_BADGE[r.status]}`}>
-              {STATUS_LABEL[r.status]}
-            </span>
-          )}
+          {(stop || booked) && <span className={`badge ${STATUS_BADGE[r.status]}`}>{STATUS_LABEL[r.status]}</span>}
         </div>
 
         {r.code && (
           <div className={styles.code}>
             <span className={styles.codeLabel}>訂位代號</span>
             <span className={styles.codeValue}>{r.code}</span>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="複製訂位代號"
-              onClick={() => void copy(r.code ?? "")}
-            >
+            <button type="button" className="icon-btn" aria-label="複製訂位代號" onClick={() => void copy(r.code ?? "")}>
               <CopyIcon size={20} />
             </button>
           </div>
@@ -140,12 +113,7 @@ function ItemCard({ view, tripId, onOpenFile, onBind }: CardProps) {
               </button>
             ))}
             {url && (
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-quiet"
-              >
+              <a href={url} target="_blank" rel="noopener noreferrer" className="btn btn-quiet">
                 開啟訂位連結
               </a>
             )}
@@ -193,34 +161,20 @@ export function Bookings() {
             {bundle.trip.name} · 共 {count} 項
           </p>
         </div>
-        <Link
-          to={`/trips/${bundle.trip.id}/items/new${dayQuery}`}
-          className={`icon-btn ${styles.add}`}
-          aria-label="新增附件"
-        >
+        <Link to={`/trips/${bundle.trip.id}/items/new${dayQuery}`} className={`icon-btn ${styles.add}`} aria-label="新增附件">
           <PlusIcon size={20} />
         </Link>
       </header>
       <main className={styles.main}>
-        {count === 0 && (
-          <p className="empty">還沒有附件。按右上角新增，或在地點裡加入。</p>
-        )}
+        {count === 0 && <p className="empty">還沒有附件。按右上角新增，或在地點裡加入。</p>}
         {groups.map((g) => (
           <section key={g.key} className={styles.group} aria-label={g.title}>
             <div className={styles.groupHead}>
               <h2 className="section-title">{g.title}</h2>
-              {g.key === "unbound" && (
-                <p className="hint">護照、保單這類整趟旅程都用得到的文件</p>
-              )}
+              {g.key === "unbound" && <p className="hint">護照、保單這類整趟旅程都用得到的文件</p>}
             </div>
             {g.items.map((view) => (
-              <ItemCard
-                key={view.item.id}
-                view={view}
-                tripId={bundle.trip.id}
-                onOpenFile={setViewing}
-                onBind={setBinding}
-              />
+              <ItemCard key={view.item.id} view={view} tripId={bundle.trip.id} onOpenFile={setViewing} onBind={setBinding} />
             ))}
           </section>
         ))}

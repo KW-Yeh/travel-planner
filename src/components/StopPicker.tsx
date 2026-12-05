@@ -26,9 +26,7 @@ function sections(bundle: TripBundle): Section[] {
       })),
     };
   });
-  const unscheduled = bundle.stops
-    .filter((s) => s.day_id === null)
-    .sort(byPosition);
+  const unscheduled = bundle.stops.filter((s) => s.day_id === null).sort(byPosition);
   return [
     ...days,
     {
@@ -55,14 +53,11 @@ export function StopPicker({
 }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
-  const countOf = (stopId: string) =>
-    bundle.reservations.filter((r) => r.stop_id === stopId).length;
+  const countOf = (stopId: string) => bundle.reservations.filter((r) => r.stop_id === stopId).length;
   const visible = sections(bundle)
     .map((s) => ({
       ...s,
-      stops: s.stops.filter(
-        ({ stop }) => !q || stop.name.toLowerCase().includes(q),
-      ),
+      stops: s.stops.filter(({ stop }) => !q || stop.name.toLowerCase().includes(q)),
     }))
     .filter((s) => s.stops.length > 0);
   const pick = (stopId: string | null) => {
@@ -83,11 +78,7 @@ export function StopPicker({
           setQuery(e.target.value);
         }}
       />
-      <div
-        role="radiogroup"
-        aria-label="綁定到行程景點"
-        className={styles.list}
-      >
+      <div role="radiogroup" aria-label="綁定到行程景點" className={styles.list}>
         {!q && (
           <button
             type="button"
@@ -105,12 +96,7 @@ export function StopPicker({
           </button>
         )}
         {visible.map((section) => (
-          <div
-            key={section.key}
-            role="group"
-            aria-label={section.title}
-            className={styles.section}
-          >
+          <div key={section.key} role="group" aria-label={section.title} className={styles.section}>
             <p className="group-caption">{section.title}</p>
             {section.stops.map(({ stop, arrival }) => {
               const count = countOf(stop.id);
@@ -125,9 +111,7 @@ export function StopPicker({
                     pick(stop.id);
                   }}
                 >
-                  <span className={styles.time}>
-                    {arrival === null ? "—" : formatHhmm(arrival)}
-                  </span>
+                  <span className={styles.time}>{arrival === null ? "—" : formatHhmm(arrival)}</span>
                   <span className={styles.text}>
                     <strong>{stop.name}</strong>
                     <small>
@@ -140,9 +124,7 @@ export function StopPicker({
             })}
           </div>
         ))}
-        {q && visible.length === 0 && (
-          <p className="hint">這趟行程沒有符合的景點。</p>
-        )}
+        {q && visible.length === 0 && <p className="hint">這趟行程沒有符合的景點。</p>}
       </div>
     </Sheet>
   );

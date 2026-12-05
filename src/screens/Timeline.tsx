@@ -116,7 +116,7 @@ function suggestionText(s: Suggestion, stops: Stop[]): string {
 }
 
 function reservationLine(r: Reservation): string {
-  const parts = [r.time ? `訂位 ${r.time}` : "訂位時間未填"];
+  const parts = [...(r.title ? [r.title] : []), r.time ? `訂位 ${r.time}` : "訂位時間未填"];
   if (r.party_size) parts.push(`${r.party_size} 位`);
   if (r.code) parts.push(`代號 ${r.code}`);
   return parts.join(" · ");

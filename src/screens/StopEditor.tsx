@@ -2,20 +2,19 @@ import { useState, type SubmitEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { STOP_KINDS, type Stop, type StopKind } from "../../shared/schema";
 import { describeDate, formatDuration, formatHhmm } from "../../shared/time";
-import { BookingSection, type BookingDraft } from "../components/BookingSection";
 import { ConflictNotice } from "../components/ConflictNotice";
 import { FieldError, PickerRow, Segmented, Sheet, Switch } from "../components/form";
 import { CloseIcon, KindIcon, PinIcon } from "../components/icons";
 import { PlaceSearch, type PickedPlace } from "../components/PlaceSearch";
+import { StopItems } from "../components/StopItems";
 import { deleteStop, saveStop, type Placement, type StopInput } from "../data/actions";
-import { deleteItem, safeUrl, saveItem, type ItemInput } from "../data/bookings";
 import { KIND_DEFAULT_STAY, KIND_LABEL, STAY_OPTIONS } from "../data/labels";
 import { stopsOfDay, useTripBundle, type TripBundle } from "../data/queries";
 import { dayTimeline } from "../data/summary";
 import { tripPlaces } from "../data/tripPlaces";
 import { selectDay } from "./TripLayout";
 
-type StopErrors = { name?: string | undefined; url?: string | undefined };
+type StopErrors = { name?: string | undefined };
 
 const KEEP = "keep";
 const UNSCHEDULED = "unscheduled";
@@ -26,24 +25,12 @@ function stayOptions(current: number): number[] {
   return STAY_OPTIONS.includes(current) ? STAY_OPTIONS : [...STAY_OPTIONS, current].sort((a, b) => a - b);
 }
 
-type EditorProps = { bundle: TripBundle; stop: Stop | null; initialDayId: string | null; startWithBooking: boolean };
+type EditorProps = { bundle: TripBundle; stop: Stop | null; initialDayId: string | null };
 
-function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
+function Editor({ bundle, stop, initialDayId }: EditorProps) {
   const navigate = useNavigate();
   const { trip } = bundle;
-  const reservation = stop ? (bundle.reservations.find((r) => r.stop_id === stop.id) ?? null) : null;
-  const existingFiles = reservation ? bundle.attachments.filter((a) => a.reservation_id === reservation.id) : [];
-  const [booking, setBooking] = useState<BookingDraft>({
-    enabled: reservation !== null || startWithBooking,
-    time: reservation?.time ?? "",
-    party: reservation ? reservation.party_size : trip.party_size,
-    code: reservation?.code ?? "",
-    url: reservation?.url ?? "",
-    status: reservation?.status ?? "confirmed",
-    added: [],
-    removed: [],
-    renamed: {},
-  });
+  const items = stop ? bundle.reservations.filter((r) => r.stop_id === stop.id) : [];
   const [name, setName] = useState(stop?.name ?? "");
   const [kind, setKind] = useState<StopKind>(stop?.kind ?? "sight");
   const [dayId, setDayId] = useState<string | null>(stop ? stop.day_id : initialDayId);
@@ -70,51 +57,46 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
   const bias = located?.lat != null && located.lng != null ? { lat: located.lat, lng: located.lng } : null;
   const quickPlaces = tripPlaces(bundle.stops, stop?.id ?? null);
 
-  async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const fields = (): StopInput => ({
+    name: name.trim(),
+    kind,
+    arrival_mode: arrivalMode,
+    fixed_time: arrivalMode === "fixed" ? fixedTime : null,
+    stay_minutes: stay,
+    note: note.trim() || null,
+    place_id: place?.placeId ?? null,
+    address: place?.address ?? null,
+    lat: place?.lat ?? null,
+    lng: place?.lng ?? null,
+    place_fetched_at: place ? place.fetchedAt : null,
+  });
+
+  /** Whether the form differs from the saved stop. */
+  function isDirty(): boolean {
+    if (!stop) return true;
+    const input = fields();
+    const changed = (Object.keys(input) as (keyof StopInput)[]).some((k) => input[k] !== stop[k]);
+    return changed || dayId !== stop.day_id || placement !== KEEP;
+  }
+
+  /** Validates and saves the stop; false when the form has errors. */
+  async function save(): Promise<boolean> {
     const found: StopErrors = {};
     if (!name.trim()) found.name = "請輸入地點名稱。";
-    let reservationInput: Omit<ItemInput, "stop_id" | "title"> | null = null;
-    if (booking.enabled) {
-      const url = booking.url.trim() ? safeUrl(booking.url) : null;
-      if (booking.url.trim() && !url) found.url = "確認連結需要是 http 或 https 開頭的網址。";
-      reservationInput = {
-        time: booking.time || null,
-        party_size: booking.party,
-        code: booking.code.trim() || null,
-        url,
-        status: booking.status,
-      };
-    }
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
-    const input: StopInput = {
-      name: name.trim(),
-      kind,
-      arrival_mode: arrivalMode,
-      fixed_time: arrivalMode === "fixed" ? fixedTime : null,
-      stay_minutes: stay,
-      note: note.trim() || null,
-      place_id: place?.placeId ?? null,
-      address: place?.address ?? null,
-      lat: place?.lat ?? null,
-      lng: place?.lng ?? null,
-      place_fetched_at: place ? place.fetchedAt : null,
-    };
+    if (Object.keys(found).length > 0) return false;
     let where: Placement | "keep";
     if (placement === KEEP && sameDay) where = "keep";
     else if (placement === START) where = { dayId, at: "start" };
     else if (placement === END || placement === KEEP) where = { dayId, at: "end" };
     else where = { dayId, at: { after: placement } };
-    const savedId = await saveStop(trip.id, stop?.id ?? null, input, where);
-    // Temporary until the stop editor lists its items (plan Task 6).
-    if (reservationInput) {
-      const item = { ...reservationInput, stop_id: savedId, title: reservation?.title ?? null };
-      await saveItem(trip.id, reservation, item, booking.added, booking.removed, booking.renamed);
-    } else if (reservation) {
-      await deleteItem(reservation);
-    }
-    void navigate(back, { replace: true });
+    await saveStop(trip.id, stop?.id ?? null, fields(), where);
+    return true;
+  }
+
+  async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (await save()) void navigate(back, { replace: true });
   }
 
   const dayOptions = [
@@ -145,11 +127,7 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
       <form id="stop-form" className="form" onSubmit={(e) => void onSubmit(e)} noValidate>
         {stop && (
           <ConflictNotice
-            rows={[
-              { table: "stops", id: stop.id },
-              ...(reservation ? [{ table: "reservations" as const, id: reservation.id }] : []),
-              ...existingFiles.map((a) => ({ table: "attachments" as const, id: a.id })),
-            ]}
+            rows={[{ table: "stops", id: stop.id }]}
           />
         )}
         <div className="field">
@@ -298,15 +276,13 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
           </div>
         </div>
 
-        <BookingSection
-          draft={booking}
-          existing={existingFiles}
-          errors={{ url: errors.url }}
-          subtitle={name.trim() || "訂位資訊"}
-          onChange={(next) => {
-            if (next.url !== booking.url) setErrors((prev) => ({ ...prev, url: undefined }));
-            setBooking(next);
-          }}
+        <StopItems
+          tripId={trip.id}
+          stop={stop}
+          dayId={dayId}
+          items={items}
+          files={bundle.attachments}
+          onBeforeLeave={() => (isDirty() ? save() : Promise.resolve(true))}
         />
 
         <div>
@@ -340,7 +316,10 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
               刪除地點
             </button>
             <Sheet open={confirmDelete} onOpenChange={setConfirmDelete} title={`刪除「${stop.name}」？`}>
-              <p className="hint">{reservation ? "這個地點的訂位與附件也會一起刪除，" : ""}所有裝置上都會消失。</p>
+              <p className="hint">
+                {items.length > 0 && `綁在這裡的 ${items.length} 項附件不會刪除，會移到附件頁的「未綁定行程」。`}
+                地點會從所有裝置上消失。
+              </p>
               <button
                 type="button"
                 className="btn btn-danger btn-block"
@@ -418,7 +397,6 @@ export function StopEditor() {
       bundle={bundle}
       stop={stop}
       initialDayId={initialDayId}
-      startWithBooking={params.get("booking") === "1"}
     />
   );
 }

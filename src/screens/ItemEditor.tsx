@@ -1,32 +1,13 @@
 import { useState, type SubmitEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import {
-  RESERVATION_STATUSES,
-  type Reservation,
-  type ReservationStatus,
-} from "../../shared/schema";
+import { RESERVATION_STATUSES, type Reservation, type ReservationStatus } from "../../shared/schema";
 import { describeDate } from "../../shared/time";
-import {
-  AttachmentFiles,
-  EMPTY_FILE_DRAFT,
-  type FileDraft,
-} from "../components/AttachmentFiles";
+import { AttachmentFiles, EMPTY_FILE_DRAFT, type FileDraft } from "../components/AttachmentFiles";
 import { ConflictNotice } from "../components/ConflictNotice";
-import {
-  FieldError,
-  Segmented,
-  Sheet,
-  Stepper,
-  Switch,
-} from "../components/form";
+import { FieldError, Segmented, Sheet, Stepper, Switch } from "../components/form";
 import { ChevronIcon, PinIcon, TicketIcon } from "../components/icons";
 import { StopPicker } from "../components/StopPicker";
-import {
-  deleteItem,
-  safeUrl,
-  saveItem,
-  type ItemInput,
-} from "../data/bookings";
+import { deleteItem, safeUrl, saveItem, type ItemInput } from "../data/bookings";
 import { hasBookingInfo } from "../data/items";
 import { STATUS_LABEL } from "../data/labels";
 import { useTripBundle, type TripBundle } from "../data/queries";
@@ -48,46 +29,31 @@ type EditorProps = {
 function Editor({ bundle, item, initialStopId, back }: EditorProps) {
   const navigate = useNavigate();
   const { trip } = bundle;
-  const existingFiles = item
-    ? bundle.attachments.filter((a) => a.reservation_id === item.id)
-    : [];
+  const existingFiles = item ? bundle.attachments.filter((a) => a.reservation_id === item.id) : [];
   const [title, setTitle] = useState(item?.title ?? "");
   const [stopId, setStopId] = useState<string | null>(initialStopId);
   const [files, setFiles] = useState<FileDraft>(EMPTY_FILE_DRAFT);
-  const [bookingOn, setBookingOn] = useState(
-    item ? hasBookingInfo(item) : false,
-  );
+  const [bookingOn, setBookingOn] = useState(item ? hasBookingInfo(item) : false);
   const [time, setTime] = useState(item?.time ?? "");
-  const [party, setParty] = useState<number | null>(
-    item ? item.party_size : trip.party_size,
-  );
+  const [party, setParty] = useState<number | null>(item ? item.party_size : trip.party_size);
   const [code, setCode] = useState(item?.code ?? "");
   const [url, setUrl] = useState(item?.url ?? "");
-  const [status, setStatus] = useState<ReservationStatus>(
-    item?.status ?? "confirmed",
-  );
+  const [status, setStatus] = useState<ReservationStatus>(item?.status ?? "confirmed");
   const [errors, setErrors] = useState<Errors>({});
   const [picking, setPicking] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const stop = stopId
-    ? (bundle.stops.find((s) => s.id === stopId) ?? null)
-    : null;
-  const dayIndex = stop
-    ? bundle.days.findIndex((d) => d.id === stop.day_id)
-    : -1;
+  const stop = stopId ? (bundle.stops.find((s) => s.id === stopId) ?? null) : null;
+  const dayIndex = stop ? bundle.days.findIndex((d) => d.id === stop.day_id) : -1;
   const day = bundle.days[dayIndex];
-  const stopWhere = day
-    ? `Day ${dayIndex + 1} · ${describeDate(day.date).md}`
-    : "尚未排入";
+  const stopWhere = day ? `Day ${dayIndex + 1} · ${describeDate(day.date).md}` : "尚未排入";
 
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const found: Errors = {};
     if (!title.trim() && !stop) found.title = "請填名稱";
     const link = bookingOn && url.trim() ? safeUrl(url) : null;
-    if (bookingOn && url.trim() && !link)
-      found.url = "確認連結需要是 http 或 https 開頭的網址。";
+    if (bookingOn && url.trim() && !link) found.url = "確認連結需要是 http 或 https 開頭的網址。";
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     const input: ItemInput = bookingOn
@@ -109,14 +75,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
           url: null,
           status: "confirmed",
         };
-    await saveItem(
-      trip.id,
-      item,
-      input,
-      files.added,
-      files.removed,
-      files.renamed,
-    );
+    await saveItem(trip.id, item, input, files.added, files.removed, files.renamed);
     void navigate(back, { replace: true });
   }
 
@@ -127,20 +86,11 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
           取消
         </Link>
         <h1 className="topbar-center">{item ? "編輯附件" : "新增附件"}</h1>
-        <button
-          type="submit"
-          form="item-form"
-          className="btn btn-primary btn-pill topbar-save"
-        >
+        <button type="submit" form="item-form" className="btn btn-primary btn-pill topbar-save">
           儲存
         </button>
       </header>
-      <form
-        id="item-form"
-        className="form"
-        onSubmit={(e) => void onSubmit(e)}
-        noValidate
-      >
+      <form id="item-form" className="form" onSubmit={(e) => void onSubmit(e)} noValidate>
         {item && (
           <ConflictNotice
             rows={[
@@ -175,11 +125,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
               />
             </div>
             <FieldError id="item-title-err" message={errors.title} />
-            <AttachmentFiles
-              existing={existingFiles}
-              draft={files}
-              onChange={setFiles}
-            />
+            <AttachmentFiles existing={existingFiles} draft={files} onChange={setFiles} />
           </div>
         </div>
 
@@ -217,18 +163,9 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
               <label htmlFor="item-booking" className="row-title">
                 訂位或票券資訊
               </label>
-              <small>
-                {stop
-                  ? "時間、人數、代號、狀態與連結"
-                  : "代號、狀態與連結；時間與人數需先綁定景點"}
-              </small>
+              <small>{stop ? "時間、人數、代號、狀態與連結" : "代號、狀態與連結；時間與人數需先綁定景點"}</small>
             </span>
-            <Switch
-              id="item-booking"
-              label="訂位或票券資訊"
-              checked={bookingOn}
-              onChange={setBookingOn}
-            />
+            <Switch id="item-booking" label="訂位或票券資訊" checked={bookingOn} onChange={setBookingOn} />
           </div>
           {bookingOn && (
             <>
@@ -249,14 +186,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
                     />
                   </div>
                   <div className="row">
-                    <Stepper
-                      label="人數"
-                      value={party}
-                      min={1}
-                      max={999}
-                      nullable
-                      onChange={setParty}
-                    />
+                    <Stepper label="人數" value={party} min={1} max={999} nullable onChange={setParty} />
                   </div>
                 </>
               )}
@@ -306,13 +236,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
                   options={RESERVATION_STATUSES.map((s) => ({
                     value: s,
                     label: STATUS_LABEL[s],
-                    icon: (
-                      <span
-                        className="dot"
-                        style={{ color: STATUS_TONE[s] }}
-                        aria-hidden="true"
-                      />
-                    ),
+                    icon: <span className="dot" style={{ color: STATUS_TONE[s] }} aria-hidden="true" />,
                   }))}
                   onChange={setStatus}
                 />
@@ -332,19 +256,13 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
             >
               刪除這個附件
             </button>
-            <Sheet
-              open={confirmDelete}
-              onOpenChange={setConfirmDelete}
-              title={`刪除「${item.title ?? stop?.name ?? "附件"}」？`}
-            >
+            <Sheet open={confirmDelete} onOpenChange={setConfirmDelete} title={`刪除「${item.title ?? stop?.name ?? "附件"}」？`}>
               <p className="hint">檔案會一起刪除，所有裝置上都會消失。</p>
               <button
                 type="button"
                 className="btn btn-danger btn-block"
                 onClick={() => {
-                  void deleteItem(item).then(() =>
-                    navigate(back, { replace: true }),
-                  );
+                  void deleteItem(item).then(() => navigate(back, { replace: true }));
                 }}
               >
                 刪除
@@ -353,13 +271,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
           </>
         )}
       </form>
-      <StopPicker
-        open={picking}
-        onOpenChange={setPicking}
-        bundle={bundle}
-        selected={stopId}
-        onPick={setStopId}
-      />
+      <StopPicker open={picking} onOpenChange={setPicking} bundle={bundle} selected={stopId} onPick={setStopId} />
     </div>
   );
 }
@@ -371,27 +283,15 @@ export function ItemEditor() {
   const bundle = useTripBundle(tripId);
   if (bundle === undefined) return null;
   if (bundle === null) return <p className="empty">找不到這趟旅程。</p>;
-  const item = itemId
-    ? (bundle.reservations.find((r) => r.id === itemId) ?? null)
-    : null;
-  if (itemId && !item)
-    return <p className="empty">找不到這個附件，可能已被刪除。</p>;
+  const item = itemId ? (bundle.reservations.find((r) => r.id === itemId) ?? null) : null;
+  if (itemId && !item) return <p className="empty">找不到這個附件，可能已被刪除。</p>;
   const stopParam = params.get("stop");
-  const known = (id: string | null) =>
-    id && bundle.stops.some((s) => s.id === id) ? id : null;
+  const known = (id: string | null) => (id && bundle.stops.some((s) => s.id === id) ? id : null);
   const dayParam = params.get("day");
   const dayQuery = dayParam ? `?day=${dayParam}` : "";
   const back =
     params.get("from") === "stop" && known(stopParam)
       ? `/trips/${bundle.trip.id}/stops/${stopParam}${dayQuery}`
       : `/trips/${bundle.trip.id}/bookings${dayQuery}`;
-  return (
-    <Editor
-      key={item?.id ?? "new"}
-      bundle={bundle}
-      item={item}
-      initialStopId={item ? known(item.stop_id) : known(stopParam)}
-      back={back}
-    />
-  );
+  return <Editor key={item?.id ?? "new"} bundle={bundle} item={item} initialStopId={item ? known(item.stop_id) : known(stopParam)} back={back} />;
 }

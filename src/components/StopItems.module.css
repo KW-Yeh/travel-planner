@@ -1,0 +1,25 @@
+.item {
+  text-decoration: none;
+  color: var(--color-ink);
+}
+
+.add {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--color-primary);
+}
+.add:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .add:hover {
+    background: var(--hover-tint);
+  }
+}

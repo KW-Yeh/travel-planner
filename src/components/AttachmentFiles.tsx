@@ -1,17 +1,7 @@
 import { useState } from "react";
 import type { Attachment } from "../../shared/schema";
-import {
-  prepareFile,
-  renameFile,
-  splitFilename,
-  type AttachmentType,
-  type PendingFile,
-} from "../data/bookings";
-import {
-  AttachmentViewer,
-  viewerFile,
-  type ViewerFile,
-} from "./AttachmentViewer";
+import { prepareFile, renameFile, splitFilename, type AttachmentType, type PendingFile } from "../data/bookings";
+import { AttachmentViewer, viewerFile, type ViewerFile } from "./AttachmentViewer";
 import { CloseIcon, EditIcon, FileIcon, PlusIcon } from "./icons";
 import styles from "./AttachmentFiles.module.css";
 
@@ -29,9 +19,7 @@ export const EMPTY_FILE_DRAFT: FileDraft = {
 };
 
 function formatSize(bytes: number): string {
-  return bytes < 1024 * 1024
-    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
-    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function FileBadge({ type }: { type: AttachmentType }) {
@@ -44,13 +32,7 @@ function FileBadge({ type }: { type: AttachmentType }) {
   );
 }
 
-function RenameField({
-  filename,
-  onDone,
-}: {
-  filename: string;
-  onDone: (next: string | null) => void;
-}) {
+function RenameField({ filename, onDone }: { filename: string; onDone: (next: string | null) => void }) {
   const { base, ext } = splitFilename(filename);
   const [value, setValue] = useState(base);
   return (
@@ -87,15 +69,7 @@ function RenameField({
 }
 
 /** An item's files: preview, rename, remove and add photos or PDFs. Changes stay in `draft` until saved. */
-export function AttachmentFiles({
-  existing,
-  draft,
-  onChange,
-}: {
-  existing: Attachment[];
-  draft: FileDraft;
-  onChange: (next: FileDraft) => void;
-}) {
+export function AttachmentFiles({ existing, draft, onChange }: { existing: Attachment[]; draft: FileDraft; onChange: (next: FileDraft) => void }) {
   const [fileError, setFileError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<ViewerFile | null>(null);
@@ -103,9 +77,7 @@ export function AttachmentFiles({
   const set = (patch: Partial<FileDraft>) => {
     onChange({ ...draft, ...patch });
   };
-  const kept = existing.filter(
-    (a) => !draft.removed.some((r) => r.id === a.id),
-  );
+  const kept = existing.filter((a) => !draft.removed.some((r) => r.id === a.id));
   const nameOf = (a: Attachment) => draft.renamed[a.id] ?? a.filename;
 
   function renameButton(id: string, filename: string) {
@@ -133,9 +105,7 @@ export function AttachmentFiles({
       try {
         added.push(await prepareFile(file));
       } catch (error) {
-        setFileError(
-          error instanceof Error ? error.message : "無法讀取這個檔案。",
-        );
+        setFileError(error instanceof Error ? error.message : "無法讀取這個檔案。");
       }
     }
     setBusy(false);
@@ -147,9 +117,7 @@ export function AttachmentFiles({
       <div className={styles.block}>
         <span className="row-label">
           附件
-          {fileCount > 0 && (
-            <small className={styles.count}> {fileCount} 個</small>
-          )}
+          {fileCount > 0 && <small className={styles.count}> {fileCount} 個</small>}
         </span>
         {fileCount > 0 && (
           <ul className={styles.files} aria-label="附件">
@@ -161,8 +129,7 @@ export function AttachmentFiles({
                     filename={nameOf(a)}
                     onDone={(next) => {
                       setRenaming(null);
-                      if (next !== null)
-                        set({ renamed: { ...draft.renamed, [a.id]: next } });
+                      if (next !== null) set({ renamed: { ...draft.renamed, [a.id]: next } });
                     }}
                   />
                 ) : (
@@ -177,10 +144,7 @@ export function AttachmentFiles({
                     >
                       <strong>{nameOf(a)}</strong>
                       <small>
-                        {formatSize(a.size)} ·{" "}
-                        {nameOf(a) === a.filename
-                          ? "點擊預覽"
-                          : "儲存後改名，點擊預覽"}
+                        {formatSize(a.size)} · {nameOf(a) === a.filename ? "點擊預覽" : "儲存後改名，點擊預覽"}
                       </small>
                     </button>
                     {renameButton(a.id, nameOf(a))}
@@ -208,9 +172,7 @@ export function AttachmentFiles({
                       setRenaming(null);
                       if (next !== null) {
                         set({
-                          added: draft.added.map((x) =>
-                            x.id === f.id ? { ...x, filename: next } : x,
-                          ),
+                          added: draft.added.map((x) => (x.id === f.id ? { ...x, filename: next } : x)),
                         });
                       }
                     }}
@@ -231,9 +193,7 @@ export function AttachmentFiles({
                       }}
                     >
                       <strong>{f.filename}</strong>
-                      <small>
-                        {formatSize(f.blob.size)} · 尚未上傳，點擊預覽
-                      </small>
+                      <small>{formatSize(f.blob.size)} · 尚未上傳，點擊預覽</small>
                     </button>
                     {renameButton(f.id, f.filename)}
                   </>
