@@ -8,7 +8,7 @@ import { FieldError, PickerRow, Segmented, Sheet, Switch } from "../components/f
 import { CloseIcon, KindIcon, PinIcon } from "../components/icons";
 import { PlaceSearch, type PickedPlace } from "../components/PlaceSearch";
 import { deleteStop, saveStop, type Placement, type StopInput } from "../data/actions";
-import { safeUrl, saveBooking, type ReservationInput } from "../data/bookings";
+import { deleteItem, safeUrl, saveItem, type ItemInput } from "../data/bookings";
 import { KIND_DEFAULT_STAY, KIND_LABEL, STAY_OPTIONS } from "../data/labels";
 import { stopsOfDay, useTripBundle, type TripBundle } from "../data/queries";
 import { dayTimeline } from "../data/summary";
@@ -74,7 +74,7 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
     event.preventDefault();
     const found: StopErrors = {};
     if (!name.trim()) found.name = "請輸入地點名稱。";
-    let reservationInput: ReservationInput | null = null;
+    let reservationInput: Omit<ItemInput, "stop_id" | "title"> | null = null;
     if (booking.enabled) {
       const url = booking.url.trim() ? safeUrl(booking.url) : null;
       if (booking.url.trim() && !url) found.url = "確認連結需要是 http 或 https 開頭的網址。";
@@ -107,8 +107,12 @@ function Editor({ bundle, stop, initialDayId, startWithBooking }: EditorProps) {
     else if (placement === END || placement === KEEP) where = { dayId, at: "end" };
     else where = { dayId, at: { after: placement } };
     const savedId = await saveStop(trip.id, stop?.id ?? null, input, where);
-    if (reservationInput || reservation) {
-      await saveBooking(trip.id, savedId, reservation, reservationInput, booking.added, booking.removed, booking.renamed);
+    // Temporary until the stop editor lists its items (plan Task 6).
+    if (reservationInput) {
+      const item = { ...reservationInput, stop_id: savedId, title: reservation?.title ?? null };
+      await saveItem(trip.id, reservation, item, booking.added, booking.removed, booking.renamed);
+    } else if (reservation) {
+      await deleteItem(reservation);
     }
     void navigate(back, { replace: true });
   }

@@ -164,10 +164,13 @@ export async function deleteStop(stop: Stop, database: TravelDB = db): Promise<v
       changes.push({ table: "legs", row: { ...leg, deleted: 1 } });
     }
   }
-  const reservations = await database.reservations.where("stop_id").equals(stop.id).toArray();
-  const gone = await deleteReservations(reservations, changes, database);
+  // Items outlive their stop: they move to the trip's unbound items, files and all. An untitled one
+  // takes the stop's name, which was all it was known by.
+  const items = await database.reservations.where("stop_id").equals(stop.id).toArray();
+  for (const r of items) {
+    if (r.deleted === 0) changes.push({ table: "reservations", row: { ...r, stop_id: null, title: r.title ?? stop.name } });
+  }
   await writeRows(changes, database);
-  await database.blobs.bulkDelete(gone);
   await ensureLegs(stop.trip_id, [stop.day_id], database);
 }
 

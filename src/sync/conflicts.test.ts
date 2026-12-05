@@ -1,6 +1,5 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
-import { deleteStop } from "../data/actions";
 import { buildConflictView } from "../data/conflictView";
 import { TravelDB } from "../db/db";
 import { newId } from "../db/ids";
@@ -13,6 +12,23 @@ const databases: TravelDB[] = [];
 afterEach(async () => {
   await Promise.all(databases.splice(0).map((d) => d.delete()));
 });
+
+/** What older app versions did on deleting a stop: its bookings and their files went with it, in one action. */
+async function oldAppDeleteStop(database: TravelDB, stopId: string) {
+  const stop = await database.stops.get(stopId);
+  if (!stop) throw new Error("fixture");
+  const bookings = (await database.reservations.where("stop_id").equals(stopId).toArray()).filter((r) => r.deleted === 0);
+  const files = (await database.attachments.where("reservation_id").anyOf(bookings.map((r) => r.id)).toArray()).filter((f) => f.deleted === 0);
+  await writeRows(
+    [
+      { table: "stops", row: { ...stop, deleted: 1 } },
+      ...bookings.map((row) => ({ table: "reservations" as const, row: { ...row, deleted: 1 as const } })),
+      ...files.map((row) => ({ table: "attachments" as const, row: { ...row, deleted: 1 as const } })),
+    ],
+    database,
+  );
+  await database.blobs.bulkDelete(files.map((f) => f.id));
+}
 
 /** Two devices that have both synced one trip with one stop and its booking. */
 async function twoDevices() {
@@ -115,9 +131,7 @@ describe("resolving conflicts", () => {
     await writeRows([{ table: "reservations", row: { ...booking, code: "NEW" } }], b);
     await engineB.syncNow();
 
-    const local = await a.stops.get(stop.id);
-    if (!local) throw new Error("fixture");
-    await deleteStop(local, a);
+    await oldAppDeleteStop(a, stop.id);
     await engineA.syncNow();
     expect(server.row("stops", stop.id).deleted).toBe(1);
     const [conflict] = await listConflicts(a);
@@ -190,9 +204,7 @@ describe("resolving conflicts", () => {
     await writeRows([{ table: "reservations", row: { ...booking, code: "NEW" } }], b);
     await engineB.syncNow();
 
-    const local = await a.stops.get(stop.id);
-    if (!local) throw new Error("fixture");
-    await deleteStop(local, a);
+    await oldAppDeleteStop(a, stop.id);
     await engineA.syncNow();
     expect(server.row("attachments", attachment.id).deleted).toBe(1);
     expect(await a.blobs.get(attachment.id)).toBeUndefined();
@@ -221,9 +233,7 @@ describe("resolving conflicts", () => {
 
   it("keeping a booking the other device deleted brings its deleted stop back", async () => {
     const { server, a, b, engineA, engineB, stop, booking } = await twoDevices();
-    const onB = await b.stops.get(stop.id);
-    if (!onB) throw new Error("fixture");
-    await deleteStop(onB, b);
+    await oldAppDeleteStop(b, stop.id);
     await engineB.syncNow();
     await writeRows([{ table: "reservations", row: { ...booking, code: "A 改的" } }], a);
     await engineA.syncNow();
@@ -238,9 +248,7 @@ describe("resolving conflicts", () => {
     const { server, a, b, engineA, engineB, stop, booking } = await twoDevices();
     await writeRows([{ table: "reservations", row: { ...booking, code: "NEW" } }], b);
     await engineB.syncNow();
-    const local = await a.stops.get(stop.id);
-    if (!local) throw new Error("fixture");
-    await deleteStop(local, a);
+    await oldAppDeleteStop(a, stop.id);
     await engineA.syncNow();
 
     await resolveConflict("reservations", booking.id, { deleted: "local" }, a);

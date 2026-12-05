@@ -5,7 +5,7 @@ import { byPosition } from "../../shared/position";
 import { TravelDB } from "../db/db";
 import { newId } from "../db/ids";
 import { writeRows } from "../db/mutate";
-import { saveBooking, type PendingFile } from "./bookings";
+import { saveItem, type PendingFile } from "./bookings";
 import { createTrip, deleteStop, deleteTrip, moveStop, saveStop, updateTrip, type StopInput } from "./actions";
 
 const databases: TravelDB[] = [];
@@ -152,7 +152,7 @@ describe("stop actions", () => {
     expect(ordered.map((s) => s.name)).toEqual(["x", "between", "y"]);
   });
 
-  it("deletes a stop with its legs and reservations, then links its neighbours", async () => {
+  it("deletes a stop with its legs, unbinds its items, then links its neighbours", async () => {
     const { d, tripId, days } = await setup();
     const dayId = days[0]?.id ?? null;
     for (const name of ["a", "b", "c"]) await saveStop(tripId, null, stopInput(name), { dayId, at: "end" }, d);
@@ -165,38 +165,35 @@ describe("stop actions", () => {
     await deleteStop(b, d);
     const legs = (await d.legs.toArray()).filter((l) => l.deleted === 0);
     expect(legs.map((l) => [l.from_stop_id, l.to_stop_id])).toEqual([[a.id, c.id]]);
-    expect((await d.reservations.toArray()).every((r) => r.deleted === 1)).toBe(true);
+    expect(await d.reservations.toArray()).toEqual([expect.objectContaining({ deleted: 0, stop_id: null, time: "12:00" })]);
   });
 
-  it("deletes a stop's booking files with it, in the same action, and drops their local copies", async () => {
+  it("deleting a stop unbinds its items and keeps their files", async () => {
     const { d, tripId, days } = await setup();
     const dayId = days[0]?.id ?? null;
     const stopId = await saveStop(tripId, null, stopInput("飯店"), { dayId, at: "end" }, d);
-    const kept = pdf("kept.pdf");
-    const removed = pdf("removed.pdf");
-    await saveBooking(tripId, stopId, null, booking, [kept, removed], [], {}, d);
-    const removedRow = await d.attachments.get(removed.id);
-    const [reservation] = await d.reservations.toArray();
-    if (!removedRow || !reservation) throw new Error("fixture");
-    await saveBooking(tripId, stopId, reservation, booking, [], [removedRow], {}, d);
+    const confirm = pdf("confirm.pdf");
+    const ticket = pdf("ticket.pdf");
+    const first = await saveItem(tripId, null, { ...booking, stop_id: stopId, title: null }, [confirm], [], {}, d);
+    const second = await saveItem(tripId, null, { ...booking, stop_id: stopId, title: "早餐券" }, [ticket], [], {}, d);
     const stop = await d.stops.get(stopId);
-    const removedBefore = await d.attachments.get(removed.id);
-    if (!stop || !removedBefore) throw new Error("fixture");
+    if (!stop) throw new Error("fixture");
 
     await deleteStop(stop, d);
-    expect(await d.attachments.get(kept.id)).toMatchObject({ deleted: 1 });
-    expect(await d.attachments.get(removed.id)).toEqual(removedBefore);
-    expect(await d.blobs.count()).toBe(0);
+    expect(await d.reservations.get(first)).toMatchObject({ deleted: 0, stop_id: null, time: "12:00", title: "飯店" });
+    expect(await d.reservations.get(second)).toMatchObject({ deleted: 0, stop_id: null, title: "早餐券" });
+    expect(await d.attachments.get(confirm.id)).toMatchObject({ deleted: 0 });
+    expect(await d.blobs.count()).toBe(2);
     const queuedAt = (await d.outbox.get(["stops", stopId]))?.queued_at;
-    expect((await d.outbox.get(["reservations", reservation.id]))?.queued_at).toBe(queuedAt);
-    expect((await d.outbox.get(["attachments", kept.id]))?.queued_at).toBe(queuedAt);
+    expect((await d.outbox.get(["reservations", first]))?.queued_at).toBe(queuedAt);
+    expect((await d.outbox.get(["reservations", second]))?.queued_at).toBe(queuedAt);
   });
 
   it("deletes a trip's booking files with it", async () => {
     const { d, tripId, days } = await setup();
     const stopId = await saveStop(tripId, null, stopInput("飯店"), { dayId: days[0]?.id ?? null, at: "end" }, d);
     const file = pdf("confirm.pdf");
-    await saveBooking(tripId, stopId, null, booking, [file], [], {}, d);
+    await saveItem(tripId, null, { ...booking, stop_id: stopId, title: null }, [file], [], {}, d);
 
     await deleteTrip(tripId, d);
     expect(await d.attachments.get(file.id)).toMatchObject({ deleted: 1 });
