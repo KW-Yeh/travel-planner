@@ -22,8 +22,8 @@ test("desktop keeps the timeline beside the stop editor and uses a side nav", as
   await expect(page.getByRole("heading", { name: "編輯地點" })).toBeHidden();
   await expect(page.getByText("停留 1 小時")).toBeVisible();
 
-  await nav.getByRole("link", { name: "訂位" }).click();
-  await expect(page.getByRole("heading", { name: "訂位與票券" })).toBeVisible();
+  await nav.getByRole("link", { name: "附件" }).click();
+  await expect(page.getByRole("heading", { name: "票券與附件" })).toBeVisible();
 });
 
 test("opening a leg keeps its day selected, and its note shows on the timeline", async ({ page }) => {

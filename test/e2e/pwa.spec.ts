@@ -69,7 +69,7 @@ for (const width of [375, 390, 768]) {
     await page.getByRole("link", { name: "取消" }).click();
     await page.getByRole("navigation").getByRole("link", { name: "地圖" }).click();
     expect(await hasHorizontalScroll(page)).toBe(false);
-    await page.getByRole("navigation").getByRole("link", { name: "訂位" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "附件" }).click();
     expect(await hasHorizontalScroll(page)).toBe(false);
     await page.goto("/");
     expect(await hasHorizontalScroll(page)).toBe(false);

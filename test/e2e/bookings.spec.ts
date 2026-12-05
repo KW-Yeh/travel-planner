@@ -28,6 +28,20 @@ async function openStop(page: Page, name: string) {
   await page.getByRole("link", { name: new RegExp(name) }).first().click();
 }
 
+/** From a saved stop's editor, opens the item editor for a new item bound to that stop. */
+async function addItemToStop(page: Page, stopName: string) {
+  await openStop(page, stopName);
+  await page.getByRole("link", { name: "新增附件到這個地點" }).click();
+  await expect(page.getByRole("heading", { name: "新增附件" })).toBeVisible();
+}
+
+/** Saves the item editor, which returns to the stop's editor, then leaves that unchanged. */
+async function saveItemBackToTimeline(page: Page) {
+  await page.getByRole("button", { name: "儲存" }).click();
+  await expect(page.getByRole("heading", { name: "編輯地點" })).toBeVisible();
+  await page.getByRole("link", { name: "取消" }).click();
+}
+
 test("a late booking shows a conflict, a one-tap fix, and appears on the bookings tab", async ({ page }) => {
   await signIn(page);
   await createTrip(page, "訂位測試", "2027-03-26", "2027-03-26");
@@ -38,24 +52,24 @@ test("a late booking shows a conflict, a one-tap fix, and appears on the booking
   await setLegMinutes(page, 0, 40);
   await setLegMinutes(page, 1, 25);
 
-  await openStop(page, "錦市場 午餐");
-  await page.getByRole("switch", { name: "有訂位或票券" }).click();
+  await addItemToStop(page, "錦市場 午餐");
+  await page.getByRole("switch", { name: "訂位或票券資訊" }).click();
   await page.getByLabel("訂位時間").fill("12:00");
   await page.getByLabel("訂位代號").fill("KY-2048");
   await page.getByLabel("確認連結").fill("javascript:alert(1)");
   await page.getByRole("button", { name: "儲存" }).click();
   await expect(page.getByRole("alert")).toHaveText("確認連結需要是 http 或 https 開頭的網址。");
   await page.getByLabel("確認連結").fill("https://example.com/booking/2048");
-  await page.getByRole("button", { name: "儲存" }).click();
+  await saveItemBackToTimeline(page);
 
   await expect(page.getByText("預計比訂位時間晚 17 分抵達")).toBeVisible();
   await expect(page.getByText("訂位 12:00 · 2 位 · 代號 KY-2048")).toBeVisible();
 
-  await page.getByRole("navigation").getByRole("link", { name: "訂位" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "附件" }).click();
   await expect(page.getByRole("heading", { name: "錦市場 午餐" })).toBeVisible();
   await expect(page.getByText("目前行程預計 12:17 抵達，晚 17 分")).toBeVisible();
   await expect(page.getByRole("link", { name: "開啟訂位連結" })).toHaveAttribute("href", "https://example.com/booking/2048");
-  await page.getByRole("link", { name: "在行程中查看" }).click();
+  await page.getByRole("link", { name: "前往行程 · 錦市場 午餐" }).click();
 
   await page.getByRole("button", { name: "清水寺停留縮短為 1 小時 30 分" }).click();
   await expect(page.getByText(/預計比訂位時間晚/)).toHaveCount(0);
@@ -68,8 +82,7 @@ test("files attached offline upload later and reach another device", async ({ br
   await addStop(a, "旅館", { kind: "住宿" });
 
   await cutApi(a);
-  await openStop(a, "旅館");
-  await a.getByRole("switch", { name: "有訂位或票券" }).click();
+  await addItemToStop(a, "旅館");
   await a.locator('input[type="file"]').setInputFiles([
     { name: "確認信.pdf", mimeType: "application/pdf", buffer: PDF },
     { name: "qr.png", mimeType: "image/png", buffer: PNG },
@@ -80,7 +93,7 @@ test("files attached offline upload later and reach another device", async ({ br
   await a.getByRole("textbox", { name: "qr.png 的新名稱" }).fill("入場 QR");
   await a.keyboard.press("Enter");
   await expect(a.getByText("入場 QR.png")).toBeVisible();
-  await a.getByRole("button", { name: "儲存" }).click();
+  await saveItemBackToTimeline(a);
   await expect(a.getByRole("link", { name: /旅館/ })).toBeVisible();
   expect((await idbRows(a, "attachments")).map((r) => r.uploaded)).toEqual([0, 0]);
 
@@ -99,12 +112,11 @@ test("files attached offline upload later and reach another device", async ({ br
   await signIn(b);
   await expect.poll(async () => (await idbRows(b, "blobs")).length).toBe(2);
   await b.getByRole("link", { name: /附件測試/ }).click();
-  await b.getByRole("navigation").getByRole("link", { name: "訂位" }).click();
+  await b.getByRole("navigation").getByRole("link", { name: "附件" }).click();
   await expect(b.getByRole("button", { name: "確認信.pdf" })).toBeVisible();
   await expect(b.getByRole("button", { name: "入場 QR.png" })).toBeVisible();
 
-  await b.getByRole("navigation").getByRole("link", { name: "行程" }).click();
-  await openStop(b, "旅館");
+  await b.getByRole("link", { name: "旅館", exact: true }).click();
   await b.getByRole("button", { name: "重新命名 確認信.pdf" }).click();
   await b.getByRole("textbox", { name: "確認信.pdf 的新名稱" }).fill("飯店確認信");
   await b.keyboard.press("Enter");
@@ -128,8 +140,7 @@ test("attachments preview inside the app and long names never widen the page", a
   await signIn(page);
   await createTrip(page, "預覽測試", "2027-05-01", "2027-05-01");
   await addStop(page, "新幹線", { kind: "交通" });
-  await openStop(page, "新幹線");
-  await page.getByRole("switch", { name: "有訂位或票券" }).click();
+  await addItemToStop(page, "新幹線");
   await page.locator('input[type="file"]').setInputFiles([
     { name: longName, mimeType: "application/pdf", buffer: ONE_PAGE_PDF },
     { name: "qr.png", mimeType: "image/png", buffer: PNG },
@@ -138,9 +149,9 @@ test("attachments preview inside the app and long names never widen the page", a
   await expect(page.getByRole("dialog", { name: "預覽 qr.png" }).getByRole("img", { name: "qr.png" })).toBeVisible();
   await page.getByRole("button", { name: "關閉預覽" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "儲存" }).click();
+  await saveItemBackToTimeline(page);
 
-  await page.getByRole("navigation").getByRole("link", { name: "訂位" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "附件" }).click();
   await expect(page.getByRole("button", { name: longName })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
@@ -150,4 +161,53 @@ test("attachments preview inside the app and long names never widen the page", a
   await expect(viewer.getByRole("link", { name: "下載" })).toHaveAttribute("download", longName);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("an item can live without a stop, and deleting a stop keeps its items", async ({ page }) => {
+  await signIn(page);
+  await createTrip(page, "獨立附件", "2027-06-01", "2027-06-01");
+  await addStop(page, "清水寺");
+  await page.getByRole("navigation").getByRole("link", { name: "附件" }).click();
+
+  await page.getByRole("link", { name: "新增附件" }).click();
+  await page.getByRole("button", { name: "儲存" }).click();
+  await expect(page.getByRole("alert")).toHaveText("請填名稱");
+  await page.getByLabel("名稱").fill("護照影本");
+  await page.locator('input[type="file"]').setInputFiles([{ name: "passport.png", mimeType: "image/png", buffer: PNG }]);
+  await page.getByRole("button", { name: "儲存" }).click();
+  const unbound = page.getByRole("region", { name: "未綁定行程" });
+  await expect(unbound.getByRole("heading", { name: "護照影本" })).toBeVisible();
+
+  await unbound.getByRole("button", { name: "綁定到行程景點…" }).click();
+  await page.getByRole("dialog").getByRole("radio", { name: /清水寺/ }).click();
+  const day1 = page.getByRole("region", { name: /^Day 1/ });
+  await expect(day1.getByRole("heading", { name: "護照影本" })).toBeVisible();
+  await expect(day1.getByRole("link", { name: "前往行程 · 清水寺" })).toBeVisible();
+  await expect(unbound).toHaveCount(0);
+
+  await page.getByRole("navigation").getByRole("link", { name: "行程" }).click();
+  await addItemToStop(page, "清水寺");
+  await page.getByLabel("名稱").fill("門票");
+  await page.getByRole("button", { name: "儲存" }).click();
+  const items = page.getByRole("region", { name: "附件與票券" });
+  await expect(items.getByRole("link", { name: /護照影本/ })).toBeVisible();
+  await expect(items.getByRole("link", { name: /門票/ })).toBeVisible();
+
+  // Leaving for the item editor saves an edited stop first instead of dropping the edit.
+  await page.getByLabel("地點名稱").fill("清水寺 本堂");
+  await items.getByRole("link", { name: "新增附件到這個地點" }).click();
+  await expect(page.getByRole("heading", { name: "新增附件" })).toBeVisible();
+  await page.getByRole("link", { name: "取消" }).click();
+  await expect(page.getByLabel("地點名稱")).toHaveValue("清水寺 本堂");
+
+  await page.getByRole("button", { name: "刪除地點" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toContainText("綁在這裡的 2 項附件不會刪除");
+  await sheet.getByRole("button", { name: "刪除地點" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "附件" }).click();
+  const after = page.getByRole("region", { name: "未綁定行程" });
+  await expect(after.getByRole("heading", { name: "護照影本" })).toBeVisible();
+  await expect(after.getByRole("heading", { name: "門票" })).toBeVisible();
+  await after.getByRole("button", { name: "passport.png" }).click();
+  await expect(page.getByRole("dialog", { name: "預覽 passport.png" }).getByRole("img", { name: "passport.png" })).toBeVisible();
 });
