@@ -45,7 +45,7 @@ export const TABLE_LABEL: Record<SyncTable, string> = {
   days: "天",
   stops: "停靠點",
   legs: "交通路段",
-  reservations: "訂位",
+  reservations: "附件",
   attachments: "附件",
 };
 
@@ -55,6 +55,6 @@ export const GROUP_LABEL: { [T in SyncTable]: Record<keyof (typeof FIELD_GROUPS)
   days: { depart: "出發時間", date: "日期" },
   stops: { place: "地點", order: "排序", kind: "類型", arrival: "抵達方式", stay: "停留時間", note: "備註" },
   legs: { route: "交通方式與時間", note: "備註" },
-  reservations: { time: "訂位時間", party: "人數", code: "訂位代號", url: "確認連結", status: "狀態" },
+  reservations: { title: "名稱", stop: "綁定的地點", time: "訂位時間", party: "人數", code: "訂位代號", url: "確認連結", status: "狀態" },
   attachments: { filename: "檔名" },
 };

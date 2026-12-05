@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Leg, Stop } from "../../shared/schema";
+import type { Leg, Reservation, Stop } from "../../shared/schema";
 import { applyChoices, DELETED_GROUP, mergeRow } from "./merge";
 
 const stop: Stop = {
@@ -39,7 +39,41 @@ const leg: Leg = {
   deleted: 0,
 };
 
+const item: Reservation = {
+  id: "00000000-0000-4000-8000-000000000020",
+  trip_id: stop.trip_id,
+  stop_id: stop.id,
+  title: null,
+  time: "12:00",
+  party_size: 2,
+  code: "A",
+  url: null,
+  status: "confirmed",
+  updated_at: 1,
+  deleted: 0,
+};
+
 describe("mergeRow", () => {
+  it("merges unbinding on one device with a code edit on the other", () => {
+    const local = { ...item, stop_id: null };
+    const cloud = { ...item, code: "B" };
+    const { row, conflicts } = mergeRow("reservations", item, local, cloud);
+    expect(conflicts).toEqual([]);
+    expect(row).toMatchObject({ stop_id: null, code: "B" });
+  });
+
+  it("asks when two devices bind an item to different stops", () => {
+    const local = { ...item, stop_id: "00000000-0000-4000-8000-000000000031" };
+    const cloud = { ...item, stop_id: "00000000-0000-4000-8000-000000000032" };
+    expect(mergeRow("reservations", item, local, cloud).conflicts.map((c) => c.group)).toEqual(["stop"]);
+  });
+
+  it("merges a title edit like any other field", () => {
+    const local = { ...item, title: "晚餐" };
+    const cloud = { ...item, status: "pending" as const };
+    expect(mergeRow("reservations", item, local, cloud)).toMatchObject({ row: { title: "晚餐", status: "pending" }, conflicts: [] });
+  });
+
   it("combines edits to different groups without conflicts", () => {
     const local = { ...stop, note: "早點去", updated_at: 9 };
     const cloud = { ...stop, stay_minutes: 90, updated_at: 5 };

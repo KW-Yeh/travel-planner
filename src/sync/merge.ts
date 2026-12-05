@@ -16,7 +16,7 @@ export const FIELD_GROUPS = {
     route: ["mode", "minutes", "steps", "polyline", "source", "fetched_at", "query_depart_at"],
     note: ["note"],
   },
-  reservations: { time: ["time"], party: ["party_size"], code: ["code"], url: ["url"], status: ["status"] },
+  reservations: { title: ["title"], stop: ["stop_id"], time: ["time"], party: ["party_size"], code: ["code"], url: ["url"], status: ["status"] },
   attachments: { filename: ["filename"] },
 } as const satisfies Record<SyncTable, Record<string, readonly string[]>>;
 

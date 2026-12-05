@@ -135,6 +135,44 @@ describe("resolving conflicts", () => {
     expect(await a.outbox.count()).toBe(0);
   });
 
+  it("an unbound item's parent is its trip, and its conflict is titled by its name", async () => {
+    const { server, a, b, engineA, engineB, booking } = await twoDevices();
+    await writeRows([{ table: "reservations", row: { ...booking, stop_id: null, title: "護照影本" } }], b);
+    await engineB.syncNow();
+
+    const trip = await a.trips.get(booking.trip_id);
+    if (!trip) throw new Error("fixture");
+    await writeRows([{ table: "trips", row: { ...trip, deleted: 1 } }], a);
+    await writeRows([{ table: "reservations", row: { ...booking, deleted: 1 } }], a);
+    await engineA.syncNow();
+    expect(server.row("trips", trip.id).deleted).toBe(1);
+    const [conflict] = await listConflicts(a);
+    if (!conflict) throw new Error("fixture");
+    const { revive } = await rowsToRevive(conflict, conflict.conflict.cloud, a);
+    expect(revive.map((r) => r.table)).toEqual(["trips"]);
+    expect((await buildConflictView(conflict, a)).title).toBe("附件：護照影本");
+  });
+
+  it("shows each device's title and bound stop", async () => {
+    const { a, b, engineA, engineB, stop, booking } = await twoDevices();
+    const other = { ...stop, id: newId(), name: "錦市場", position: "n" };
+    await writeRows([{ table: "stops", row: other }], a);
+    await engineA.syncNow();
+    await engineB.syncNow();
+    await writeRows([{ table: "reservations", row: { ...booking, stop_id: null, title: "早餐券" } }], b);
+    await engineB.syncNow();
+    await writeRows([{ table: "reservations", row: { ...booking, stop_id: other.id, title: "晚餐" } }], a);
+    await engineA.syncNow();
+    const [conflict] = await listConflicts(a);
+    if (!conflict) throw new Error("fixture");
+    const view = await buildConflictView(conflict, a);
+    expect(view.groups.map((g) => [g.group, g.local, g.cloud])).toEqual([
+      ["title", "晚餐", "早餐券"],
+      ["stop", "錦市場", "未綁定"],
+    ]);
+    expect(view.title).toBe("附件：晚餐");
+  });
+
   it("does not bring back an attachment whose file the delete already removed", async () => {
     const { server, a, b, engineA, engineB, stop, booking } = await twoDevices();
     const attachment: Draft<"attachments"> = {

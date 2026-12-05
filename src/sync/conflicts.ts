@@ -28,7 +28,8 @@ function parentsOf(table: SyncTable, row: AnyRow): { table: SyncTable; id: strin
     case "attachments":
       return ref("reservations", "reservation_id");
     case "reservations":
-      return ref("stops", "stop_id");
+      // An item kept for the whole trip hangs off the trip itself.
+      return typeof r.stop_id === "string" ? ref("stops", "stop_id") : ref("trips", "trip_id");
     case "legs":
       return [...ref("stops", "from_stop_id"), ...ref("stops", "to_stop_id")];
     case "stops":

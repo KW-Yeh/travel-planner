@@ -77,6 +77,8 @@ async function formatGroup(database: TravelDB, table: SyncTable, group: string, 
     }
     case "reservations": {
       const r = row as Reservation;
+      if (group === "title") return text(r.title);
+      if (group === "stop") return r.stop_id ? await stopName(database, r.stop_id) : "未綁定";
       if (group === "time") return text(r.time);
       if (group === "party") return r.party_size === null ? EMPTY : `${r.party_size} 人`;
       if (group === "code") return text(r.code);
@@ -100,7 +102,7 @@ async function titleOf(database: TravelDB, table: SyncTable, row: AnyRow): Promi
     case "legs":
       return `${label}：${await stopName(database, (row as Leg).from_stop_id)} → ${await stopName(database, (row as Leg).to_stop_id)}`;
     case "reservations":
-      return `${label}：${await stopName(database, (row as Reservation).stop_id)} 的訂位`;
+      return `${label}：${(row as Reservation).title ?? (await stopName(database, (row as Reservation).stop_id))}`;
     case "attachments":
       return `${label}：${(row as Attachment).filename}`;
   }
