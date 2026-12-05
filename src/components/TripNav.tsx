@@ -1,7 +1,7 @@
 import { Link, NavLink } from "react-router";
 import type { TripBundle } from "../data/queries";
 import { tripDateText } from "../data/summary";
-import { BackIcon, EditIcon, ListIcon, MapIcon, TicketIcon } from "./icons";
+import { BackIcon, EditIcon, FileIcon, ListIcon, MapIcon } from "./icons";
 import { SyncStatus } from "./SyncStatus";
 import styles from "./TripNav.module.css";
 
@@ -11,7 +11,7 @@ export function TripNav({ bundle, search }: { bundle: TripBundle; search: string
   const tabs = [
     { to: `/trips/${trip.id}`, label: "行程", icon: <ListIcon />, end: true, count: null },
     { to: `/trips/${trip.id}/map`, label: "地圖", icon: <MapIcon />, end: false, count: null },
-    { to: `/trips/${trip.id}/bookings`, label: "訂位", icon: <TicketIcon />, end: false, count: bundle.reservations.length },
+    { to: `/trips/${trip.id}/bookings`, label: "附件", icon: <FileIcon />, end: false, count: bundle.reservations.length },
   ];
   return (
     <nav aria-label="主要導覽" className={`${styles.nav} glass`}>

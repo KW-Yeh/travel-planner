@@ -37,7 +37,7 @@ function TripCard({ bundle, summary }: { bundle: TripBundle; summary: TripSummar
           </div>
           <div>
             <strong>{summary.reservationCount}</strong>
-            <span>筆訂位</span>
+            <span>項附件</span>
           </div>
         </div>
       )}

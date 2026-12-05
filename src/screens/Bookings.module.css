@@ -30,19 +30,94 @@
 }
 
 .card {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.body {
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
+.groupHead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.groupHead h2 {
+  margin: 0;
+}
+
+.tile {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-strong);
+}
+.pdf {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+.ticket {
+  background: var(--color-transit-soft);
+  color: var(--color-transit);
+}
+
+.footer {
+  min-height: var(--tap-min);
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: none;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+.footer > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.footer svg {
+  flex: none;
+}
+.muted {
+  color: var(--color-ink-muted);
+}
+.footer:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .footer:hover {
+    background: var(--hover-tint);
+  }
+}
+
 .head {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
 }
 .titles {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -53,6 +128,20 @@
   font-size: 16px;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+.titles h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.titles h3 a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .titles h3 a:hover {
+    color: var(--color-primary);
+    text-decoration: underline;
+  }
 }
 .titles p {
   margin: 0;
@@ -123,20 +212,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.links {
-  display: flex;
-  gap: 16px;
-}
-.links a {
-  min-height: var(--tap-min);
-  display: flex;
-  align-items: center;
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: none;
-  color: var(--color-primary);
 }
 
 @media (min-width: 768px) {
