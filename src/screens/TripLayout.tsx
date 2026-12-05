@@ -37,15 +37,17 @@ export function TripLayout() {
   useRefreshPlaces(bundle?.stops ?? NO_STOPS);
   const stopMatch = useMatch("/trips/:tripId/stops/:stopId");
   const legMatch = useMatch("/trips/:tripId/legs/:legId");
+  const itemMatch = useMatch("/trips/:tripId/items/:itemId");
   const timelineMatch = useMatch("/trips/:tripId");
   if (bundle === undefined) return null;
   if (bundle === null) return <Navigate to="/" replace />;
   // An editor opened without ?day (an old link, a reload) still belongs to the day of what it edits.
   const legStopId = bundle.legs.find((l) => l.id === legMatch?.params.legId)?.to_stop_id;
-  const itemDayId = bundle.stops.find((s) => s.id === (stopMatch?.params.stopId ?? legStopId))?.day_id ?? null;
+  const itemStopId = bundle.reservations.find((r) => r.id === itemMatch?.params.itemId)?.stop_id ?? undefined;
+  const itemDayId = bundle.stops.find((s) => s.id === (stopMatch?.params.stopId ?? legStopId ?? itemStopId))?.day_id ?? null;
   const day = selectDay(bundle, params.get("day") ?? itemDayId);
   const context: TripContext = { bundle, day, search: location.search };
-  const editing = stopMatch !== null || legMatch !== null;
+  const editing = stopMatch !== null || legMatch !== null || itemMatch !== null;
   const selectedStop = stopMatch?.params.stopId ?? null;
   const openStop = (stopId: string) => {
     void navigate(`/trips/${bundle.trip.id}/stops/${stopId}${day ? `?day=${day.id}` : ""}`);

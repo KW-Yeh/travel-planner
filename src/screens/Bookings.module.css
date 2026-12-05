@@ -30,6 +30,7 @@
 }
 
 .card {
+  position: relative;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -132,6 +133,18 @@
 .titles h3 a {
   color: inherit;
   text-decoration: none;
+}
+/* The title link covers the card body, so a tap anywhere opens the item; controls sit above it. */
+.titles h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.code button,
+.actions > *,
+.footer {
+  position: relative;
+  z-index: 1;
 }
 .titles h3 a:focus-visible {
   outline: var(--focus-ring);

@@ -170,6 +170,8 @@ test("an item can live without a stop, and deleting a stop keeps its items", asy
   await page.getByRole("navigation").getByRole("link", { name: "附件" }).click();
 
   await page.getByRole("link", { name: "新增附件" }).click();
+  // An editor screen: the bottom tab bar would cover the form's last fields.
+  await expect(page.getByRole("navigation", { name: "主要導覽" })).toHaveCount(0);
   await page.getByRole("button", { name: "儲存" }).click();
   await expect(page.getByRole("alert")).toHaveText("請填名稱");
   await page.getByLabel("名稱").fill("護照影本");
@@ -183,6 +185,16 @@ test("an item can live without a stop, and deleting a stop keeps its items", asy
   const day1 = page.getByRole("region", { name: /^Day 1/ });
   await expect(day1.getByRole("heading", { name: "護照影本" })).toBeVisible();
   await expect(day1.getByRole("link", { name: "前往行程 · 清水寺" })).toBeVisible();
+  // Only items carrying booking details show a status.
+  await expect(day1.getByText("已確認")).toHaveCount(0);
+  // Tapping anywhere on the card body opens the item, not only its title: the title link lies over the card,
+  // so a tap on the meta line lands on it. Tap by coordinates once the bind sheet has finished closing.
+  await expect(page.locator(".drawer-overlay")).toHaveCount(0);
+  const meta = await day1.getByText("1 個檔案").boundingBox();
+  if (!meta) throw new Error("the card's meta line is not on screen");
+  await page.mouse.click(meta.x + meta.width / 2, meta.y + meta.height / 2);
+  await expect(page.getByRole("heading", { name: "編輯附件" })).toBeVisible();
+  await page.getByRole("link", { name: "取消" }).click();
   await expect(unbound).toHaveCount(0);
 
   await page.getByRole("navigation").getByRole("link", { name: "行程" }).click();

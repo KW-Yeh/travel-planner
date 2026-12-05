@@ -25,6 +25,14 @@ export function itemTitle(item: Reservation, stop: Stop | null): string {
   return item.title ?? stop?.name ?? "";
 }
 
+/**
+ * The stop an edited item is saved with: what the user picked (`null` = none), or, untouched (`undefined`),
+ * the item's own stop even when that stop is not on this device yet. Saving must never unbind by accident.
+ */
+export function boundStopId(item: Reservation | null, picked: string | null | undefined): string | null {
+  return picked === undefined ? (item?.stop_id ?? null) : picked;
+}
+
 /** Whether the item carries anything beyond its files: a booking time, party, code, link or a status to watch. */
 export function hasBookingInfo(item: Reservation): boolean {
   return item.time !== null || item.party_size !== null || item.code !== null || item.url !== null || item.status !== "confirmed";

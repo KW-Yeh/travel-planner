@@ -73,7 +73,7 @@ function ItemCard({ view, tripId, onOpenFile, onBind }: CardProps) {
             </h3>
             <p>{meta}</p>
           </div>
-          {(stop || booked) && <span className={`badge ${STATUS_BADGE[r.status]}`}>{STATUS_LABEL[r.status]}</span>}
+          {booked && <span className={`badge ${STATUS_BADGE[r.status]}`}>{STATUS_LABEL[r.status]}</span>}
         </div>
 
         {r.code && (

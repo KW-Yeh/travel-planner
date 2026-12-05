@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Attachment, Day, Reservation, Stop, Trip } from "../../shared/schema";
 import type { TripBundle } from "./queries";
-import { groupItems, hasBookingInfo, itemTitle } from "./items";
+import { boundStopId, groupItems, hasBookingInfo, itemTitle } from "./items";
 
 let seq = 0;
 const uid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
@@ -158,5 +158,19 @@ describe("hasBookingInfo", () => {
     expect(hasBookingInfo(item(null, { code: "X" }))).toBe(true);
     expect(hasBookingInfo(item(null, { status: "pending" }))).toBe(true);
     expect(hasBookingInfo(item(null, { party_size: 2 }))).toBe(true);
+  });
+});
+
+describe("boundStopId", () => {
+  it("keeps an item's stop when the user did not pick one, even if that stop is not loaded", () => {
+    const missing = uid();
+    expect(boundStopId(item(missing), undefined)).toBe(missing);
+  });
+
+  it("uses what the user picked, including no stop", () => {
+    const s = uid();
+    expect(boundStopId(item(uid()), s)).toBe(s);
+    expect(boundStopId(item(uid()), null)).toBeNull();
+    expect(boundStopId(null, undefined)).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import { FieldError, Segmented, Sheet, Stepper, Switch } from "../components/for
 import { ChevronIcon, PinIcon, TicketIcon } from "../components/icons";
 import { StopPicker } from "../components/StopPicker";
 import { deleteItem, safeUrl, saveItem, type ItemInput } from "../data/bookings";
-import { hasBookingInfo } from "../data/items";
+import { boundStopId, hasBookingInfo } from "../data/items";
 import { STATUS_LABEL } from "../data/labels";
 import { useTripBundle, type TripBundle } from "../data/queries";
 
@@ -31,7 +31,9 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
   const { trip } = bundle;
   const existingFiles = item ? bundle.attachments.filter((a) => a.reservation_id === item.id) : [];
   const [title, setTitle] = useState(item?.title ?? "");
-  const [stopId, setStopId] = useState<string | null>(initialStopId);
+  // undefined until the user picks: an item keeps its stop even if that stop has not synced here yet.
+  const [picked, setPicked] = useState<string | null | undefined>(item ? undefined : initialStopId);
+  const stopId = boundStopId(item, picked);
   const [files, setFiles] = useState<FileDraft>(EMPTY_FILE_DRAFT);
   const [bookingOn, setBookingOn] = useState(item ? hasBookingInfo(item) : false);
   const [time, setTime] = useState(item?.time ?? "");
@@ -51,7 +53,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
   async function onSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const found: Errors = {};
-    if (!title.trim() && !stop) found.title = "請填名稱";
+    if (!title.trim() && !stopId) found.title = "請填名稱";
     const link = bookingOn && url.trim() ? safeUrl(url) : null;
     if (bookingOn && url.trim() && !link) found.url = "確認連結需要是 http 或 https 開頭的網址。";
     setErrors(found);
@@ -59,7 +61,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
     const input: ItemInput = bookingOn
       ? {
           title,
-          stop_id: stop?.id ?? null,
+          stop_id: stopId,
           time: time || null,
           party_size: party,
           code: code.trim() || null,
@@ -68,7 +70,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
         }
       : {
           title,
-          stop_id: stop?.id ?? null,
+          stop_id: stopId,
           time: null,
           party_size: null,
           code: null,
@@ -144,8 +146,8 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
                 <PinIcon size={18} />
               </span>
               <span className="row-text">
-                <span className="row-title">{stop?.name ?? "未綁定"}</span>
-                <small>{stop ? stopWhere : "會排在附件列表最後"}</small>
+                <span className="row-title">{stop?.name ?? (stopId ? "地點尚未同步到這台裝置" : "未綁定")}</span>
+                <small>{stop ? stopWhere : stopId ? "儲存時會保留原本的綁定" : "會排在附件列表最後"}</small>
               </span>
               <span className="row-chevron">
                 <ChevronIcon size={16} />
@@ -271,7 +273,7 @@ function Editor({ bundle, item, initialStopId, back }: EditorProps) {
           </>
         )}
       </form>
-      <StopPicker open={picking} onOpenChange={setPicking} bundle={bundle} selected={stopId} onPick={setStopId} />
+      <StopPicker open={picking} onOpenChange={setPicking} bundle={bundle} selected={stopId} onPick={setPicked} />
     </div>
   );
 }
@@ -293,5 +295,5 @@ export function ItemEditor() {
     params.get("from") === "stop" && known(stopParam)
       ? `/trips/${bundle.trip.id}/stops/${stopParam}${dayQuery}`
       : `/trips/${bundle.trip.id}/bookings${dayQuery}`;
-  return <Editor key={item?.id ?? "new"} bundle={bundle} item={item} initialStopId={item ? known(item.stop_id) : known(stopParam)} back={back} />;
+  return <Editor key={item?.id ?? "new"} bundle={bundle} item={item} initialStopId={known(stopParam)} back={back} />;
 }
