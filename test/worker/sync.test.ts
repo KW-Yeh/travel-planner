@@ -189,6 +189,34 @@ describe("sync push", () => {
     expect(res.status).toBe(400);
   });
 
+  it("stores an item title and an unbound item, and accepts reservations from app versions without a title", async () => {
+    const base = {
+      updated_at: 1_000,
+      deleted: 0,
+      trip_id: crypto.randomUUID(),
+      time: "12:00",
+      party_size: 2,
+      code: null,
+      url: null,
+      status: "confirmed",
+    };
+    const old = { ...base, id: crypto.randomUUID(), stop_id: crypto.randomUUID() };
+    const unbound = { ...base, id: crypto.randomUUID(), stop_id: null, title: "護照影本" };
+    const tooLong = { ...base, id: crypto.randomUUID(), stop_id: null, title: "x".repeat(201) };
+    const res = await push([
+      { table: "reservations", row: old },
+      { table: "reservations", row: unbound },
+      { table: "reservations", row: tooLong },
+    ]);
+    expect(res.rejected.map((r) => r.id)).toEqual([tooLong.id]);
+    const { changes } = await pull(0);
+    const rows = Object.fromEntries(
+      changes.filter((c) => c.table === "reservations").map((c) => [c.row.id, c.row as { title: string | null; stop_id: string | null }]),
+    );
+    expect(rows[old.id]).toMatchObject({ title: null, stop_id: old.stop_id });
+    expect(rows[unbound.id]).toMatchObject({ title: "護照影本", stop_id: null });
+  });
+
   it("stores a leg note and accepts legs from app versions without one", async () => {
     const leg = {
       id: crypto.randomUUID(),

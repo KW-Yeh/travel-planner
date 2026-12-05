@@ -41,7 +41,7 @@ function groupBookings(bundle: TripBundle): Group[] {
     { key: "none", title: "尚未排入", day: null, items: [] },
   ];
   for (const reservation of bundle.reservations) {
-    const stop = stopById.get(reservation.stop_id);
+    const stop = reservation.stop_id ? stopById.get(reservation.stop_id) : undefined;
     if (!stop) continue;
     const group = groups.find((g) => (g.day?.id ?? null) === stop.day_id);
     group?.items.push({

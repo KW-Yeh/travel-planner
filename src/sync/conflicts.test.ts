@@ -44,6 +44,7 @@ async function twoDevices() {
     id: newId(),
     trip_id: tripId,
     stop_id: stop.id,
+    title: null,
     time: "10:00",
     party_size: 2,
     code: "OLD",

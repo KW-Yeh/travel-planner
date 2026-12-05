@@ -99,7 +99,7 @@ export async function saveBooking(
     for (const a of attachments) if (a.deleted === 0) changes.push({ table: "attachments", row: { ...a, deleted: 1 } });
   } else {
     const id = existing?.id ?? newId();
-    changes.push({ table: "reservations", row: { ...(existing ?? {}), ...input, id, trip_id: tripId, stop_id: stopId } });
+    changes.push({ table: "reservations", row: { ...(existing ?? {}), title: existing?.title ?? null, ...input, id, trip_id: tripId, stop_id: stopId } });
     for (const a of removed) changes.push({ table: "attachments", row: { ...a, deleted: 1 } });
     for (const a of attachments) {
       const filename = renamed[a.id];

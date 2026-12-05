@@ -71,7 +71,10 @@ export const LegRow = z.object({
 export const ReservationRow = z.object({
   ...base,
   trip_id: id,
-  stop_id: id,
+  // Null for an item kept for the whole trip (passport, insurance) rather than one stop.
+  stop_id: id.nullable(),
+  // Defaults so rows from app versions without titles (queued offline before an update) still validate.
+  title: text(200).nullable().default(null),
   time: hhmm.nullable(),
   party_size: z.number().int().min(1).max(999).nullable(),
   code: text(200).nullable(),

@@ -54,7 +54,7 @@ export function computeTimeline({ departTime, stops, legs, reservations, alterna
   const legByPair = liveLegsByPair(legs);
   const reservationsByStop = new Map<string, Reservation[]>();
   for (const r of reservations) {
-    if (r.deleted === 1 || r.time === null) continue;
+    if (r.deleted === 1 || r.time === null || r.stop_id === null) continue;
     reservationsByStop.set(r.stop_id, [...(reservationsByStop.get(r.stop_id) ?? []), r]);
   }
 

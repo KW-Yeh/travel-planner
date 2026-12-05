@@ -57,6 +57,7 @@ function reservation(s: Stop, time: string | null): Reservation {
     deleted: 0,
     trip_id: TRIP,
     stop_id: s.id,
+    title: null,
     time,
     party_size: 2,
     code: null,
@@ -104,6 +105,13 @@ describe("computeTimeline", () => {
         suggestions: [{ kind: "shorten_stay", stopId: kiyomizu.id, stayMinutes: 90, byMinutes: 30 }],
       },
     ]);
+  });
+
+  it("ignores reservations without a stop", () => {
+    const { input } = kyotoDay();
+    const unbound: Reservation = { ...reservation(input.stops[0] as Stop, "08:00"), stop_id: null, title: "護照影本" };
+    const t = computeTimeline({ ...input, reservations: [unbound] });
+    expect(t.entries.flatMap((e) => e.conflicts).filter((c) => c.kind === "late_for_reservation")).toEqual([]);
   });
 
   it("pushes every later stop when a stay grows", () => {

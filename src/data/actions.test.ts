@@ -159,7 +159,7 @@ describe("stop actions", () => {
     const [a, b, c] = await dayStops(d, dayId);
     if (!a || !b || !c) throw new Error("fixture");
     await writeRows(
-      [{ table: "reservations", row: { id: newId(), trip_id: tripId, stop_id: b.id, time: "12:00", party_size: 2, code: null, url: null, status: "confirmed" } }],
+      [{ table: "reservations", row: { id: newId(), trip_id: tripId, stop_id: b.id, title: null, time: "12:00", party_size: 2, code: null, url: null, status: "confirmed" } }],
       d,
     );
     await deleteStop(b, d);
